@@ -9,13 +9,13 @@ The fork's crafting and creative inventory improvements incorporate ideas from [
 
 
 
-
-### Standalone proxy (Serverside / Clientside)
-Coming soon.
-
-### Fabric mod (Clientside)
+### Fabric mod (Clientside)[RECOMMENDED]
 
 To use ViaBedrockPeaks with Fabric, download [ViaFabricPlusPeaks](https://github.com/Peaks2000/ViaFabricPlusPeaks/releases).
+
+### Standalone proxy (Serverside / Clientside)
+To use ViaBedrockPeaks with a proxy utilise ViaProxyPeaks https://github.com/Peaks2000/ViaProxyPeaks
+
 
 ## Features
 
