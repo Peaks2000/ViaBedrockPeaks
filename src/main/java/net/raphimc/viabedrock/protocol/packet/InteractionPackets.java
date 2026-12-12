@@ -237,8 +237,13 @@ public final class InteractionPackets {
             final long now = System.nanoTime();
             final int clickedState = predictions.predictedBlockState(
                 position, chunkTracker.getBlockState(position), chunkTracker.bedrockAirId(), now);
-            final int placedState = wrapper.user().get(ItemRewriter.class).fixedPlacementBlockState(heldItem);
-            predictions.trackPlacement(sequence, position, insideBlock ? position : position.getRelative(face), placedState, now);
+            // Only the integrated client can prove that this use changed no blocks.
+            // A proxy or a missing/stale hint must retain the usual prediction barrier.
+            final Integer unchanged = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.UNCHANGED_USE_SEQUENCE).getAndSet(null);
+            if (unchanged == null || unchanged != sequence) {
+                final int placedState = wrapper.user().get(ItemRewriter.class).fixedPlacementBlockState(heldItem);
+                predictions.trackPlacement(sequence, position, insideBlock ? position : position.getRelative(face), placedState, now);
+            }
             PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
 
             sendUseOn(wrapper, clientPlayer, inventory, position, insideBlock ? position : position.getRelative(face),

@@ -32,7 +32,7 @@ import java.util.function.IntFunction;
 public final class InventoryRequestTracker extends StoredObject {
 
     private final Int2ObjectOpenHashMap<PendingRequest> pendingRequests = new Int2ObjectOpenHashMap<>();
-    private final Deque<Runnable> queuedRequests = new ArrayDeque<>();
+    private final Deque<QueuedRequest> queuedRequests = new ArrayDeque<>();
     private int nextRequestId = -1;
 
     public InventoryRequestTracker(final UserConnection user) {
@@ -88,16 +88,27 @@ public final class InventoryRequestTracker extends StoredObject {
      * client stack ID which Bedrock has not accepted yet.
      */
     public void executeWhenIdle(final Runnable request) {
+        this.executeWhenIdle(request, null);
+    }
+
+    public void executeWhenIdle(final Runnable request, final Container pickupMenu) {
         if (this.pendingRequests.isEmpty() && this.queuedRequests.isEmpty()) {
             request.run();
         } else {
-            this.queuedRequests.addLast(request);
+            this.queuedRequests.addLast(new QueuedRequest(request, pickupMenu));
         }
+    }
+
+    public boolean nextIsPickupIn(final Container menu) {
+        return menu != null && !this.queuedRequests.isEmpty() && this.queuedRequests.getFirst().pickupMenu() == menu;
+    }
+
+    private record QueuedRequest(Runnable action, Container pickupMenu) {
     }
 
     public void runQueuedRequests() {
         while (this.pendingRequests.isEmpty() && !this.queuedRequests.isEmpty()) {
-            this.queuedRequests.removeFirst().run();
+            this.queuedRequests.removeFirst().action().run();
         }
     }
 

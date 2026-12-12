@@ -526,22 +526,27 @@ public final class InventoryPackets {
                 // Successful stack responses carry authoritative amounts and stack-network IDs.
                 // Apply them after any rollback so acknowledged predictions never retain their
                 // temporary negative client request ID.
+                boolean matchedPrediction = !corrections.isEmpty();
                 for (StackResponseCorrection correction : corrections) {
                     final Container container = inventoryTracker.getContainerFromName(correction.containerName(), correction.slot());
                     if (container == null) {
+                        matchedPrediction = false;
                         continue;
                     }
                     final int storageSlot = container.stackResponseSlot(correction.slot());
                     if (storageSlot < 0 || storageSlot >= container.size()) {
+                        matchedPrediction = false;
                         continue;
                     }
+                    final BedrockItem expected = container.getItem(storageSlot);
+                    matchedPrediction &= expected.amount() == correction.amount()
+                        && (container == inventoryTracker.getInventoryContainer() || container == inventoryTracker.getHudContainer() && storageSlot == 0);
                     if (correction.amount() == 0) {
                         container.setItem(storageSlot, BedrockItem.empty());
                         correctedContainers.add(container);
                         continue;
                     }
 
-                    final BedrockItem expected = container.getItem(storageSlot);
                     if (expected.isEmpty()) {
                         ViaBedrock.getPlatform().getLogger().log(Level.WARNING,
                             "Could not apply non-empty inventory correction for " + correction.containerName()
@@ -575,14 +580,23 @@ public final class InventoryPackets {
                         }
                     }
                 } else if (!javaClientManagedSuccess) {
-                    for (Container container : correctedContainers) {
-                        if (container == inventoryTracker.getHudContainer() && inventoryTracker.getCurrentContainer() instanceof CraftingTableContainer) {
-                            PacketFactory.sendJavaContainerSetContent(wrapper.user(), inventoryTracker.getCurrentContainer());
-                        } else if (container != inventoryTracker.getHudContainer()) {
-                            PacketFactory.sendJavaContainerSetContent(wrapper.user(), container);
+                    final Container menu = inventoryTracker.getCurrentContainer();
+                    // Java already displayed the second half of this move. Publishing the
+                    // intermediate pickup would briefly put the stack back on the cursor.
+                    // Network IDs above still have to be committed before the next click.
+                    if (!canSkipPickupEcho(pending, result, matchedPrediction, requestTracker.nextIsPickupIn(menu))) {
+                        if (menu instanceof CraftingTableContainer && correctedContainers.contains(inventoryTracker.getHudContainer())) {
+                            correctedContainers.add(menu);
                         }
+                        for (Container container : correctedContainers) {
+                            // Armor, offhand and HUD redirect to the same combined player menu.
+                            if (!(container instanceof InventoryContainer) && !isPlayerInventoryContainer(inventoryTracker, container)
+                                && container != inventoryTracker.getHudContainer()) {
+                                PacketFactory.sendJavaContainerSetContent(wrapper.user(), container);
+                            }
+                        }
+                        PacketFactory.sendJavaContainerSetContent(wrapper.user(), inventoryTracker.getInventoryContainer());
                     }
-                    PacketFactory.sendJavaContainerSetContent(wrapper.user(), inventoryTracker.getInventoryContainer());
                 }
                 requestTracker.runQueuedRequests();
             }
@@ -798,8 +812,12 @@ public final class InventoryPackets {
             final byte button = wrapper.read(Types.BYTE); // button
             final ContainerInput action = ContainerInput.values()[wrapper.read(Types.VAR_INT)]; // action
             final UserConnection user = wrapper.user();
+            final Container menu = user.get(InventoryTracker.class).getContainerServerbound((byte) containerId);
+            final boolean ordinaryPickup = action == ContainerInput.PICKUP && (button == 0 || button == 1)
+                && (menu instanceof ChestContainer && slot >= 0 && slot < menu.size() + 36
+                    || menu instanceof InventoryContainer && slot >= 9 && slot < 45);
             user.get(InventoryRequestTracker.class).executeWhenIdle(() ->
-                handleContainerClick(user, containerId, revision, slot, button, action));
+                handleContainerClick(user, containerId, revision, slot, button, action), ordinaryPickup ? menu : null);
         });
         protocol.registerServerbound(ServerboundPackets26_3.SELECT_TRADE, null, wrapper -> {
             wrapper.cancel();
@@ -990,6 +1008,19 @@ public final class InventoryPackets {
                                                                final boolean hudContainer,
                                                                final boolean bedrockContainerOpen) {
         return javaGameMode == GameMode.CREATIVE && hudContainer && !bedrockContainerOpen;
+    }
+
+    public static boolean canSkipPickupEcho(final InventoryRequestTracker.PendingRequest request, final ItemStackNetResult result,
+                                            final boolean matchedPrediction, final boolean nextPickupInSameMenu) {
+        if (!nextPickupInSameMenu || !matchedPrediction || result != ItemStackNetResult.Success || request.javaClientManaged()
+            || request.actions().size() != 1 || !(request.actions().get(0) instanceof InventoryStackRequest.Take take)
+            || take.destination().container().name() != ContainerEnumName.CursorContainer) {
+            return false;
+        }
+        return switch (take.source().container().name()) {
+            case HotbarContainer, InventoryContainer, CombinedHotbarAndInventoryContainer -> true;
+            default -> false;
+        };
     }
 
     private static boolean isPlayerInventoryContainer(final InventoryTracker inventoryTracker, final Container container) {

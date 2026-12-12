@@ -71,6 +71,17 @@ public final class LightEngine {
      * @return The light data of all loaded chunks of the region; {@code null} for unloaded chunks
      */
     public static ChunkLight[] computeRegionLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight, final byte[] emissionTable, final byte[] opacityTable) {
+        return computeRegionLight(regionStates, sectionCount, skyLight, emissionTable, opacityTable, false);
+    }
+
+    /** Propagate across all neighbors, but pack only the chunk that will actually be sent. */
+    public static ChunkLight computeCenterLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
+                                                final byte[] emissionTable, final byte[] opacityTable) {
+        return computeRegionLight(regionStates, sectionCount, skyLight, emissionTable, opacityTable, true)[4];
+    }
+
+    private static ChunkLight[] computeRegionLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
+                                                   final byte[] emissionTable, final byte[] opacityTable, final boolean centerOnly) {
         if (regionStates.length != 9) {
             throw new IllegalArgumentException("Region must contain exactly 9 chunks");
         }
@@ -101,7 +112,7 @@ public final class LightEngine {
 
         final ChunkLight[] results = new ChunkLight[9];
         for (int chunkIndex = 0; chunkIndex < 9; chunkIndex++) {
-            if (regionStates[chunkIndex] == null) {
+            if (regionStates[chunkIndex] == null || (centerOnly && chunkIndex != 4)) {
                 continue;
             }
 

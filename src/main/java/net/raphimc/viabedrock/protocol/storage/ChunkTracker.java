@@ -579,7 +579,7 @@ public class ChunkTracker extends StoredObject {
                 this.lightVersions.merge(chunkKey, 1L, Long::sum);
                 this.lightDirtyChunks.add(chunkKey);
             }
-            this.invalidateNearbyLight(chunkX, chunkZ);
+            this.invalidateNearbyLight(chunkX, chunkZ, sectionX, sectionZ);
 
             if (BlockEntityRewriter.isBlockEntity(tag)) {
                 final BedrockBlockEntity bedrockBlockEntity = this.getBlockEntity(blockPosition);
@@ -721,9 +721,24 @@ public class ChunkTracker extends StoredObject {
     }
 
     private void invalidateNearbyLight(final int chunkX, final int chunkZ) {
+        this.invalidateNearbyLight(chunkX, chunkZ, -1, -1);
+    }
+
+    // Only vertical sky light can travel without attenuation. Every horizontal step
+    // costs at least one level, so a change cannot reach a chunk 15 steps away.
+    public static boolean lightCanReachChunk(final int x, final int z, final int dx, final int dz) {
+        final int distanceX = dx < 0 ? x + 1 : dx > 0 ? 16 - x : 0;
+        final int distanceZ = dz < 0 ? z + 1 : dz > 0 ? 16 - z : 0;
+        return distanceX + distanceZ < 15;
+    }
+
+    private void invalidateNearbyLight(final int chunkX, final int chunkZ, final int x, final int z) {
         for (int dz = -1; dz <= 1; dz++) {
             for (int dx = -1; dx <= 1; dx++) {
                 if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                if (x >= 0 && !lightCanReachChunk(x, z, dx, dz)) {
                     continue;
                 }
                 final long neighborKey = ChunkPosition.chunkKey(chunkX + dx, chunkZ + dz);
@@ -749,8 +764,8 @@ public class ChunkTracker extends StoredObject {
     private ChunkLight computeChunkLight(final int chunkX, final int chunkZ) {
         final int[][][] regionStates = new int[9][][];
         regionStates[4] = this.snapshotChunkStates(this.chunks.get(ChunkPosition.chunkKey(chunkX, chunkZ)));
-        return LightEngine.computeRegionLight(regionStates, this.worldHeight >> 4, this.skyLight,
-            BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity())[4];
+        return LightEngine.computeCenterLight(regionStates, this.worldHeight >> 4, this.skyLight,
+            BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity());
     }
 
     /**
@@ -791,8 +806,8 @@ public class ChunkTracker extends StoredObject {
             ChunkLight light = null;
             Throwable failure = null;
             try {
-                light = LightEngine.computeRegionLight(regionStates, this.worldHeight >> 4, this.skyLight,
-                    BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity())[4];
+                light = LightEngine.computeCenterLight(regionStates, this.worldHeight >> 4, this.skyLight,
+                    BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity());
             } catch (final Throwable e) {
                 failure = e;
             } finally {

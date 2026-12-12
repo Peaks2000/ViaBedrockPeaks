@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 public final class BlockPlacementPredictionTracker implements StorableObject {
 
     public static final AttributeKey<Integer> INSTANT_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:instant_break_sequence");
+    public static final AttributeKey<Integer> UNCHANGED_USE_SEQUENCE = AttributeKey.valueOf("viafabricplus:unchanged_use_sequence");
     public static final long DEFAULT_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(2L);
     private static final int MAX_RECENT_BLOCK_SOUNDS = 64;
 
