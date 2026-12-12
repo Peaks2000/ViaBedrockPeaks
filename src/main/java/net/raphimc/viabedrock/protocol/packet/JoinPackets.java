@@ -608,14 +608,7 @@ public final class JoinPackets {
         joinGame.write(Types.BOOLEAN, ViaBedrock.getConfig().shouldTranslateShowCoordinatesGameRule() && !gameRulesStorage.<Boolean>getGameRule("showCoordinates")); // reduced debug info
         joinGame.write(Types.BOOLEAN, !gameRulesStorage.<Boolean>getGameRule("doImmediateRespawn")); // show death screen
         joinGame.write(Types.BOOLEAN, gameRulesStorage.getGameRule("doLimitedCrafting")); // limited crafting
-        joinGame.write(Types.VAR_INT, chunkTracker.getDimension().ordinal()); // dimension id
-        joinGame.write(Types.STRING, chunkTracker.getDimension().getKey()); // dimension name
-        joinGame.write(Types.VAR_INT, clientPlayer.javaGameMode().ordinal()); // game mode
-        joinGame.write(Types.OPTIONAL_VAR_INT, null); // previous game mode
-        joinGame.write(Types.BOOLEAN, gameSession.isFlatGenerator()); // is flat
-        joinGame.write(Types.OPTIONAL_GLOBAL_POSITION, null); // last death location
-        joinGame.write(Types.VAR_INT, 0); // portal cooldown
-        joinGame.write(Types.VAR_INT, 64); // sea level
+        PacketFactory.writeJavaSpawnInfo(joinGame, chunkTracker.getDimension(), clientPlayer.javaGameMode(), gameSession.isFlatGenerator());
         joinGame.write(Types.BOOLEAN, false); // online mode
         joinGame.write(Types.BOOLEAN, false); // enforces secure chat
         joinGame.send(BedrockProtocol.class);

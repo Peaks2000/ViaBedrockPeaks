@@ -32,12 +32,14 @@ import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.BedrockMappingData;
+import net.raphimc.viabedrock.protocol.data.enums.Dimension;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InteractPacketPayload_Action;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ServerboundLoadingScreenPacketType;
 import net.raphimc.viabedrock.protocol.data.enums.java.EntityEvent;
 import net.raphimc.viabedrock.protocol.data.enums.java.GameEventType;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.CustomChatCompletionsAction;
+import net.raphimc.viabedrock.protocol.data.enums.java.generated.GameMode;
 import net.raphimc.viabedrock.protocol.model.Position3f;
 import net.raphimc.viabedrock.protocol.storage.BlockPlacementPredictionTracker;
 import net.raphimc.viabedrock.protocol.storage.EntityTracker;
@@ -47,6 +49,17 @@ import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 public final class PacketFactory {
+
+    public static void writeJavaSpawnInfo(final PacketWrapper packet, final Dimension dimension, final GameMode gameMode, final boolean flat) {
+        packet.write(Types.VAR_INT, dimension.ordinal()); // dimension id
+        packet.write(Types.STRING, dimension.getKey()); // dimension name
+        packet.write(Types.VAR_INT, gameMode.ordinal());
+        packet.write(Types.OPTIONAL_VAR_INT, null); // previous game mode
+        packet.write(Types.BOOLEAN, flat);
+        packet.write(Types.OPTIONAL_GLOBAL_POSITION, null); // last death position
+        packet.write(Types.VAR_INT, 0); // portal cooldown
+        packet.write(Types.VAR_INT, 64); // sea level
+    }
 
     public static void sendJavaBlockDestroyProgress(final UserConnection user, final int id, final BlockPosition position, final int stage) {
         final PacketWrapper blockDestruction = PacketWrapper.create(ClientboundPackets26_4.BLOCK_DESTRUCTION, user);
