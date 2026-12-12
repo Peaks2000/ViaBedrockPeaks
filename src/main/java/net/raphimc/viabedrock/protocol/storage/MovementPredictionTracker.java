@@ -190,9 +190,6 @@ public final class MovementPredictionTracker {
         return this.snapshots.lastEntry().getValue().vehicleMotion();
     }
 
-    public record VehicleMotion(Position3f velocity, Position2f rotation) {
-    }
-
     private static boolean rejectedMovement(final float movement, final float correction, final float velocity,
                                             final float laterMovement) {
         final float direction = Math.signum(movement);
@@ -200,6 +197,9 @@ public final class MovementPredictionTracker {
             && correction * direction < -CORRECTION_EPSILON
             && laterMovement * direction >= -CORRECTION_EPSILON
             && Math.abs(velocity) <= CORRECTION_EPSILON;
+    }
+
+    public record VehicleMotion(Position3f velocity, Position2f rotation) {
     }
 
     public record Correction(Position3f position, boolean onGround, boolean replayed, boolean stopX, boolean stopZ,
