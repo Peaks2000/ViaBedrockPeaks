@@ -123,7 +123,7 @@ public final class WorldEffectPackets {
             final BlockPosition position = wrapper.read(BedrockTypes.BLOCK_POSITION); // position
             final float volume = wrapper.read(BedrockTypes.FLOAT_LE); // volume
             final float pitch = wrapper.read(BedrockTypes.FLOAT_LE); // pitch
-            wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // loop count
+            wrapper.read(BedrockTypes.VAR_INT); // loop count
             wrapper.read(Types.BOOLEAN); // bypass listener range check
             if (wrapper.read(Types.BOOLEAN)) { // has server sound handle
                 wrapper.read(BedrockTypes.LONG_LE); // server sound handle
@@ -134,8 +134,8 @@ public final class WorldEffectPackets {
             if (wrapper.read(Types.BOOLEAN)) { // has start delay
                 wrapper.read(BedrockTypes.FLOAT_LE); // start delay
             }
-            if (wrapper.read(Types.BOOLEAN)) { // has sound options
-                wrapper.read(BedrockTypes.LONG_LE); // sound options
+            if (wrapper.read(Types.BOOLEAN)) { // has sound attachment options
+                wrapper.read(BedrockTypes.UNSIGNED_VAR_LONG); // attached actor runtime ID
             }
 
             final BedrockMappingData.JavaSound javaSound = BedrockProtocol.MAPPINGS.getBedrockToJavaSounds().get(name);
