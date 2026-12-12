@@ -171,7 +171,7 @@ public final class InteractionPackets {
                 final boolean water = CustomBlockTags.WATER.equals(blockStates.tag(clickedState));
                 final BlockPosition result = water ? position : position.getRelative(direction.blockFace());
                 sendUseOn(wrapper, entityTracker.getClientPlayer(), inventoryContainer, position, result, direction,
-                    placement.click(), clickedState, true);
+                    placement.click(), clickedState, true, inventoryContainer.getSelectedHotbarItem());
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
                 return;
             }
@@ -240,14 +240,20 @@ public final class InteractionPackets {
             // Only the integrated client can prove that this use changed no blocks.
             // A proxy or a missing/stale hint must retain the usual prediction barrier.
             final Integer unchanged = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.UNCHANGED_USE_SEQUENCE).getAndSet(null);
+            final BlockPosition target = insideBlock ? position : position.getRelative(face);
+            BedrockItem transactionItem = heldItem;
             if (unchanged == null || unchanged != sequence) {
                 final int placedState = wrapper.user().get(ItemRewriter.class).fixedPlacementBlockState(heldItem);
-                predictions.trackPlacement(sequence, position, insideBlock ? position : position.getRelative(face), placedState, now);
+                if (placedState != 0 && clientPlayer.javaGameMode() == GameMode.SURVIVAL) {
+                    transactionItem = predictions.trackBridgePlacement(sequence, position, target, placedState, now,
+                        inventory.getSelectedHotbarSlot(), heldItem);
+                } else {
+                    predictions.trackPlacement(sequence, position, target, placedState, now);
+                }
             }
             PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
 
-            sendUseOn(wrapper, clientPlayer, inventory, position, insideBlock ? position : position.getRelative(face),
-                direction, clickPosition, clickedState, false);
+            sendUseOn(wrapper, clientPlayer, inventory, position, target, direction, clickPosition, clickedState, false, transactionItem);
         });
         protocol.registerClientbound(ClientboundBedrockPackets.SET_ENTITY_LINK, ClientboundPackets26_4.SET_PASSENGERS, wrapper -> {
             final EntityTracker entityTracker = wrapper.user().get(EntityTracker.class);
@@ -280,8 +286,8 @@ public final class InteractionPackets {
     private static void sendUseOn(final PacketWrapper wrapper, final ClientPlayerEntity clientPlayer,
                                   final InventoryContainer inventory, final BlockPosition position,
                                   final BlockPosition resultPosition, final Direction direction,
-                                  final Position3f clickPosition, final int clickedState, final boolean boatPlacement) {
-        final BedrockItem heldItem = inventory.getSelectedHotbarItem();
+                                  final Position3f clickPosition, final int clickedState, final boolean boatPlacement,
+                                  final BedrockItem heldItem) {
         // The bedrock client will send a start item use on action to the server first.
         PlayerActionPacketFactory.sendBedrockPlayerAction(
             wrapper.user(),

@@ -20,6 +20,7 @@ package net.raphimc.viabedrock.protocol.storage;
 import com.viaversion.viaversion.api.connection.StorableObject;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import io.netty.util.AttributeKey;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -66,23 +67,61 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.track(sequence, clickedPosition, expectedUpdatePosition, predictedBlockState, nowNanos, PredictionKind.PLACEMENT);
     }
 
-    private void track(final int sequence, final BlockPosition clickedPosition,
-                       final BlockPosition expectedUpdatePosition, final int predictedBlockState,
-                       final long nowNanos, final PredictionKind kind) {
+    /**
+     * A fast bridge can use an unconfirmed block as support. Each survival transaction
+     * must start with the previous placement's remaining count. Keep this prediction
+     * off the inventory itself so authoritative slot corrections always take priority.
+     */
+    public BedrockItem trackBridgePlacement(final int sequence, final BlockPosition clicked, final BlockPosition target,
+                                            final int placedState, final long now, final int slot, final BedrockItem held) {
+        int amount = held.amount();
+        final Iterator<PendingPlacement> iterator = this.pendingPlacements.descendingIterator();
+        while (iterator.hasNext()) {
+            final PendingPlacement previous = iterator.next();
+            if (!previous.matches(clicked)) {
+                continue;
+            }
+            if (!previous.resolved && previous.sourceStack == held && previous.hotbarSlot == slot
+                && previous.predictedBlockState == placedState && now - previous.startedAtNanos < this.timeoutNanos
+                && previous.remaining > 0 && previous.remaining < amount) {
+                amount = previous.remaining;
+            }
+            break;
+        }
+        final PendingPlacement placement = this.track(sequence, clicked, target, placedState, now, PredictionKind.PLACEMENT);
+        if (placement == null) {
+            return held;
+        }
+        placement.hotbarSlot = slot;
+        placement.sourceStack = held;
+        placement.remaining = amount - 1;
+        if (amount == held.amount()) {
+            return held;
+        }
+        final BedrockItem adjusted = held.copy();
+        adjusted.setAmount(amount);
+        return adjusted;
+    }
+
+    private PendingPlacement track(final int sequence, final BlockPosition clickedPosition,
+                                   final BlockPosition expectedUpdatePosition, final int predictedBlockState,
+                                   final long nowNanos, final PredictionKind kind) {
         if (sequence <= this.lastSentAcknowledgement) {
-            return;
+            return null;
         }
         for (PendingPlacement pending : this.pendingPlacements) {
             if (pending.sequence == sequence) {
-                return;
+                return null;
             }
         }
-        this.pendingPlacements.addLast(new PendingPlacement(
+        final PendingPlacement pending = new PendingPlacement(
             sequence, clickedPosition, expectedUpdatePosition, predictedBlockState, nowNanos, kind
-        ));
+        );
+        this.pendingPlacements.addLast(pending);
         final Deque<RecentBlockSound> sounds = kind == PredictionKind.PLACEMENT
             ? this.recentPlacementSounds : this.recentBreakSounds;
         this.rememberSound(sounds, clickedPosition, expectedUpdatePosition, nowNanos);
+        return pending;
     }
 
     /** Creative predicts the break on START and does not send STOP for that block. */
@@ -184,6 +223,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.recentBreakSounds.clear();
         for (PendingPlacement pending : this.pendingPlacements) {
             pending.predictedBlockState = 0;
+            pending.sourceStack = null;
         }
     }
 
@@ -259,6 +299,9 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         private final PredictionKind kind;
         private int predictedBlockState;
         private boolean resolved;
+        private int hotbarSlot;
+        private BedrockItem sourceStack;
+        private int remaining;
 
         private PendingPlacement(final int sequence, final BlockPosition clickedPosition,
                                  final BlockPosition expectedUpdatePosition, final int predictedBlockState,
