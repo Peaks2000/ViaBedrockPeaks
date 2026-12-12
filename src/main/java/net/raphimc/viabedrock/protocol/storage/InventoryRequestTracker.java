@@ -103,13 +103,13 @@ public final class InventoryRequestTracker extends StoredObject {
         return menu != null && !this.queuedRequests.isEmpty() && this.queuedRequests.getFirst().pickupMenu() == menu;
     }
 
-    private record QueuedRequest(Runnable action, Container pickupMenu) {
-    }
-
     public void runQueuedRequests() {
         while (this.pendingRequests.isEmpty() && !this.queuedRequests.isEmpty()) {
             this.queuedRequests.removeFirst().action().run();
         }
+    }
+
+    private record QueuedRequest(Runnable action, Container pickupMenu) {
     }
 
     public record PendingRequest(Map<Container, BedrockItem[]> snapshots, List<InventoryStackRequest.Action> actions,
