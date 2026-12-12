@@ -7,13 +7,13 @@ package net.raphimc.viabedrock.api.model.entity;
 import com.viaversion.viaversion.api.minecraft.Vector3d;
 import com.viaversion.viaversion.api.minecraft.Vector3f;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
-import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_3;
+import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_4;
 import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
 import com.viaversion.viaversion.api.minecraft.item.StructuredItem;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
-import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.util.MathUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
@@ -32,13 +32,13 @@ final class LegacyEntityDisplay extends Entity {
 
     LegacyEntityDisplay(final Entity owner, final CustomEntityResourceRewriter.LegacyEntityModel model) {
         super(owner.user, 0L, 0L, null, owner.user.get(EntityTracker.class).getNextJavaEntityId(), UUID.randomUUID(),
-            EntityTypes26_3.ITEM_DISPLAY);
+            EntityTypes26_4.ITEM_DISPLAY);
         this.owner = owner;
         this.model = model;
     }
 
     void spawn() {
-        final PacketWrapper spawn = PacketWrapper.create(ClientboundPackets26_3.ADD_ENTITY, this.user);
+        final PacketWrapper spawn = PacketWrapper.create(ClientboundPackets26_4.ADD_ENTITY, this.user);
         spawn.write(Types.VAR_INT, this.javaId);
         spawn.write(Types.UUID, this.javaUuid);
         spawn.write(Types.VAR_INT, this.javaType.getId());
@@ -55,11 +55,11 @@ final class LegacyEntityDisplay extends Entity {
         data.set(StructuredDataKey.CUSTOM_MODEL_DATA1_21_4,
             CustomEntityResourceRewriter.getCustomModelData(CustomEntityResourceRewriter.LEGACY_MODEL_VARIANT));
         final var item = new StructuredItem(BedrockProtocol.MAPPINGS.getJavaItems().get("minecraft:paper"), 1, data);
-        final var types = VersionedTypes.V26_3.entityDataTypes();
+        final var types = VersionedTypes.V26_4.entityDataTypes();
         final float scale = this.model.scale();
-        final PacketWrapper metadata = PacketWrapper.create(ClientboundPackets26_3.SET_ENTITY_DATA, this.user);
+        final PacketWrapper metadata = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_DATA, this.user);
         metadata.write(Types.VAR_INT, this.javaId);
-        metadata.write(VersionedTypes.V26_3.entityDataList, List.of(
+        metadata.write(VersionedTypes.V26_4.entityDataList, List.of(
             new EntityData(this.getJavaEntityDataIndex(EntityDataFields.ITEM_STACK), types.itemType, item),
             new EntityData(this.getJavaEntityDataIndex(EntityDataFields.SCALE), types.vector3FType, new Vector3f(scale, scale, scale)),
             new EntityData(this.getJavaEntityDataIndex(EntityDataFields.TRANSLATION), types.vector3FType, new Vector3f(0F, scale * 0.5F, 0F))
@@ -68,7 +68,7 @@ final class LegacyEntityDisplay extends Entity {
     }
 
     void sync() {
-        final PacketWrapper update = PacketWrapper.create(ClientboundPackets26_3.ENTITY_POSITION_SYNC, this.user);
+        final PacketWrapper update = PacketWrapper.create(ClientboundPackets26_4.ENTITY_POSITION_SYNC, this.user);
         update.write(Types.VAR_INT, this.javaId);
         update.write(Types.VAR_INT, 1); // Stepped
         update.write(Types.VAR_INT, 1); // One step
@@ -82,7 +82,7 @@ final class LegacyEntityDisplay extends Entity {
 
     @Override
     public void remove() {
-        final PacketWrapper remove = PacketWrapper.create(ClientboundPackets26_3.REMOVE_ENTITIES, this.user);
+        final PacketWrapper remove = PacketWrapper.create(ClientboundPackets26_4.REMOVE_ENTITIES, this.user);
         remove.write(Types.VAR_INT_ARRAY_PRIMITIVE, new int[]{this.javaId});
         remove.send(BedrockProtocol.class);
     }

@@ -12,13 +12,13 @@ import com.viaversion.viaversion.api.minecraft.Vector3f;
 import io.netty.util.AttributeKey;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage.CustomBlockModel;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
-import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_3;
+import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_4;
 import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
 import com.viaversion.viaversion.api.minecraft.item.StructuredItem;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
-import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
@@ -121,8 +121,8 @@ final class CustomBlockDisplays {
     private int spawn(final BlockPosition position, final CustomBlockModel model) {
         final int id = this.user.get(EntityTracker.class).getNextJavaEntityId();
         final UUID uuid = UUID.randomUUID();
-        final EntityTypes26_3 type = EntityTypes26_3.ITEM_DISPLAY;
-        final PacketWrapper spawn = PacketWrapper.create(ClientboundPackets26_3.ADD_ENTITY, this.user);
+        final EntityTypes26_4 type = EntityTypes26_4.ITEM_DISPLAY;
+        final PacketWrapper spawn = PacketWrapper.create(ClientboundPackets26_4.ADD_ENTITY, this.user);
         spawn.write(Types.VAR_INT, id);
         spawn.write(Types.UUID, uuid);
         spawn.write(Types.VAR_INT, type.getId());
@@ -144,13 +144,13 @@ final class CustomBlockDisplays {
         final var item = new StructuredItem(BedrockProtocol.MAPPINGS.getJavaItems().get("minecraft:paper"), 1, data);
         final Entity entity = new Entity(this.user, 0L, 0L, model.identifier(), id, uuid, type);
         final var itemData = new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.ITEM_STACK),
-            VersionedTypes.V26_3.entityDataTypes.itemType, item);
-        final PacketWrapper metadata = PacketWrapper.create(ClientboundPackets26_3.SET_ENTITY_DATA, this.user);
+            VersionedTypes.V26_4.entityDataTypes.itemType, item);
+        final PacketWrapper metadata = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_DATA, this.user);
         metadata.write(Types.VAR_INT, id);
         final float scale = model.scale();
         final var scaleData = new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.SCALE),
-            VersionedTypes.V26_3.entityDataTypes.vector3FType, new Vector3f(scale, scale, scale));
-        metadata.write(VersionedTypes.V26_3.entityDataList, List.of(itemData, scaleData));
+            VersionedTypes.V26_4.entityDataTypes.vector3FType, new Vector3f(scale, scale, scale));
+        metadata.write(VersionedTypes.V26_4.entityDataList, List.of(itemData, scaleData));
         metadata.send(BedrockProtocol.class);
         return id;
     }
@@ -159,7 +159,7 @@ final class CustomBlockDisplays {
         if (ids.length == 0) {
             return;
         }
-        final PacketWrapper packet = PacketWrapper.create(ClientboundPackets26_3.REMOVE_ENTITIES, this.user);
+        final PacketWrapper packet = PacketWrapper.create(ClientboundPackets26_4.REMOVE_ENTITIES, this.user);
         packet.write(Types.VAR_INT_ARRAY_PRIMITIVE, ids);
         packet.send(BedrockProtocol.class);
     }

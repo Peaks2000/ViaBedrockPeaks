@@ -3,6 +3,7 @@
 ViaBedrockPeaks is the [ViaBedrock](https://github.com/ViaVersionAddons/ViaBedrock) fork used by [ViaFabricPlusPeaks](https://github.com/Peaks2000/ViaFabricPlusPeaks) to connect to Minecraft: Bedrock Edition servers.
 
 The `main` branch carries the translator used by ViaFabricPlusPeaks 6.0.0. It targets Java Edition 26.3 and Bedrock Edition 26.60–26.63. The `peaks/1.26.40-fixes` branch is available for builds that target Bedrock Edition 26.40.
+The `experiment/26.4-26.70` branch targets Java Edition 26.4 and Bedrock Edition 26.70 (protocol 2259).
 
 The fork's crafting and creative inventory improvements incorporate ideas from [Exterminate5573/ViaBedrock PR #3](https://github.com/Exterminate5573/ViaBedrock/pull/3).
 

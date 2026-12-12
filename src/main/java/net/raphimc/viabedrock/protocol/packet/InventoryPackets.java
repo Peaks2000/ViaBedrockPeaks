@@ -50,7 +50,7 @@ import com.viaversion.viaversion.libs.mcstructs.dialog.serializer.DialogSerializ
 import com.viaversion.viaversion.libs.mcstructs.text.TextComponent;
 import com.viaversion.viaversion.libs.mcstructs.text.components.StringComponent;
 import com.viaversion.viaversion.libs.mcstructs.text.components.TranslationComponent;
-import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import net.lenni0451.mcstructs_bedrock.forms.Form;
 import net.lenni0451.mcstructs_bedrock.forms.elements.*;
@@ -110,7 +110,7 @@ public final class InventoryPackets {
     private static final String DIALOG_FAKE_BUTTON_TEXT = "This is not actually a button, but has to be one because dialogs don't support adding text only elements. Clicking it has the same effect as closing the dialog.";
 
     public static void register(final BedrockProtocol protocol) {
-        protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_OPEN, ClientboundPackets26_3.OPEN_SCREEN, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_OPEN, ClientboundPackets26_4.OPEN_SCREEN, wrapper -> {
             final ChunkTracker chunkTracker = wrapper.user().get(ChunkTracker.class);
             final BlockStateRewriter blockStateRewriter = wrapper.user().get(BlockStateRewriter.class);
             final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
@@ -175,7 +175,7 @@ public final class InventoryPackets {
             wrapper.write(Types.VAR_INT, javaMenu); // type
             wrapper.write(Types.TAG, TextUtil.textComponentToNbt(container.title())); // title
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.UPDATE_TRADE, ClientboundPackets26_3.MERCHANT_OFFERS, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.UPDATE_TRADE, ClientboundPackets26_4.MERCHANT_OFFERS, wrapper -> {
             final byte containerId = wrapper.read(Types.BYTE);
             final byte rawType = wrapper.read(Types.BYTE);
             wrapper.read(BedrockTypes.VAR_INT); // size
@@ -203,7 +203,7 @@ public final class InventoryPackets {
 
                 // Unlike ordinary block inventories, UpdateTrade itself is allowed to open the
                 // Bedrock trading UI. Publish Java's merchant screen before forwarding its offers.
-                final PacketWrapper openScreen = PacketWrapper.create(ClientboundPackets26_3.OPEN_SCREEN, wrapper.user());
+                final PacketWrapper openScreen = PacketWrapper.create(ClientboundPackets26_4.OPEN_SCREEN, wrapper.user());
                 openScreen.write(Types.VAR_INT, (int) containerId);
                 openScreen.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getBedrockToJavaContainers().get(ContainerType.TRADE));
                 openScreen.write(Types.TAG, TextUtil.textComponentToNbt(openedMerchant.title()));
@@ -230,9 +230,9 @@ public final class InventoryPackets {
             wrapper.write(Types.VAR_INT, (int) containerId);
             wrapper.write(Types.VAR_INT, offers.size());
             for (BedrockTradeOffer offer : offers) {
-                wrapper.write(VersionedTypes.V26_3.itemCost, itemRewriter.javaItem(offer.costA()));
-                wrapper.write(VersionedTypes.V26_3.item, itemRewriter.javaItem(offer.result()));
-                wrapper.write(VersionedTypes.V26_3.optionalItemCost,
+                wrapper.write(VersionedTypes.V26_4.itemCost, itemRewriter.javaItem(offer.costA()));
+                wrapper.write(VersionedTypes.V26_4.item, itemRewriter.javaItem(offer.result()));
+                wrapper.write(VersionedTypes.V26_4.optionalItemCost,
                     offer.costB().isEmpty() ? null : itemRewriter.javaItem(offer.costB()));
                 wrapper.write(Types.BOOLEAN, offer.outOfStock());
                 wrapper.write(Types.INT, offer.uses());
@@ -247,7 +247,7 @@ public final class InventoryPackets {
             wrapper.write(Types.BOOLEAN, economyTrade);
             wrapper.write(Types.BOOLEAN, economyTrade);
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_CLOSE, ClientboundPackets26_3.CONTAINER_CLOSE, new PacketHandlers() {
+        protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_CLOSE, ClientboundPackets26_4.CONTAINER_CLOSE, new PacketHandlers() {
             @Override
             protected void register() {
                 map(Types.BYTE, Types.VAR_INT); // container id
@@ -271,7 +271,7 @@ public final class InventoryPackets {
                 });
             }
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_SET_DATA, ClientboundPackets26_3.CONTAINER_SET_DATA, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_SET_DATA, ClientboundPackets26_4.CONTAINER_SET_DATA, wrapper -> {
             final byte containerId = wrapper.read(Types.BYTE);
             final int property = wrapper.read(BedrockTypes.VAR_INT);
             final int value = wrapper.read(BedrockTypes.VAR_INT);
@@ -288,7 +288,7 @@ public final class InventoryPackets {
             wrapper.write(Types.SHORT, (short) property);
             wrapper.write(Types.SHORT, (short) value);
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.INVENTORY_CONTENT, ClientboundPackets26_3.CONTAINER_SET_CONTENT, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.INVENTORY_CONTENT, ClientboundPackets26_4.CONTAINER_SET_CONTENT, wrapper -> {
             final ItemRewriter itemRewriter = wrapper.user().get(ItemRewriter.class);
             final int containerId = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // container id
             final BedrockItem[] items = wrapper.read(itemRewriter.newItemArrayType()); // items
@@ -319,7 +319,7 @@ public final class InventoryPackets {
                 wrapper.cancel();
             }
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.INVENTORY_SLOT, ClientboundPackets26_3.CONTAINER_SET_SLOT, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.INVENTORY_SLOT, ClientboundPackets26_4.CONTAINER_SET_SLOT, wrapper -> {
             final ItemRewriter itemRewriter = wrapper.user().get(ItemRewriter.class);
             final int containerId = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // container id
             final int slot = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // slot
@@ -331,7 +331,7 @@ public final class InventoryPackets {
             final Container container = inventoryTracker.getContainerClientbound((byte) containerId, containerName, storageItem);
             if (container != null && container.setItem(slot, item)) {
                 if (container.type() == ContainerType.HUD && slot == 0) { // cursor item
-                    wrapper.setPacketType(ClientboundPackets26_3.SET_CURSOR_ITEM);
+                    wrapper.setPacketType(ClientboundPackets26_4.SET_CURSOR_ITEM);
                 } else if (container == inventoryTracker.getInventoryContainer()
                     || container == inventoryTracker.getArmorContainer()
                     || container == inventoryTracker.getOffhandContainer()) {
@@ -360,7 +360,7 @@ public final class InventoryPackets {
                     wrapper.write(Types.VAR_INT, 0); // revision
                     wrapper.write(Types.SHORT, (short) javaContainer.javaSlot(slot)); // slot
                 }
-                wrapper.write(VersionedTypes.V26_3.item, container.getJavaItem(slot)); // item
+                wrapper.write(VersionedTypes.V26_4.item, container.getJavaItem(slot)); // item
             } else {
                 wrapper.cancel();
             }
@@ -587,7 +587,7 @@ public final class InventoryPackets {
                 requestTracker.runQueuedRequests();
             }
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.MODAL_FORM_REQUEST, ClientboundPackets26_3.SHOW_DIALOG, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.MODAL_FORM_REQUEST, ClientboundPackets26_4.SHOW_DIALOG, wrapper -> {
             final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
             final int id = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // id
             final String data = wrapper.read(BedrockTypes.STRING); // data
@@ -721,13 +721,13 @@ public final class InventoryPackets {
 
             wrapper.write(Types.TRUSTED_COMPOUND_TAG_HOLDER, Holder.of((CompoundTag) DialogSerializer.V1_21_6.getDirectCodec().serialize(NbtConverter_v1_21_5.INSTANCE, dialog).get())); // dialog data
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.CLOSE_FORM, ClientboundPackets26_3.CLEAR_DIALOG, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.CLOSE_FORM, ClientboundPackets26_4.CLEAR_DIALOG, wrapper -> {
             final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
             if (inventoryTracker.getCurrentForm() != null) {
                 inventoryTracker.closeCurrentForm();
             }
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_HOTBAR, ClientboundPackets26_3.SET_HELD_SLOT, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_HOTBAR, ClientboundPackets26_4.SET_HELD_SLOT, wrapper -> {
             final InventoryContainer inventoryContainer = wrapper.user().get(InventoryTracker.class).getInventoryContainer();
             final int slot = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // selected slot
             final byte containerId = wrapper.read(Types.BYTE); // container id
@@ -749,7 +749,7 @@ public final class InventoryPackets {
                 inventoryTracker.removeDynamicContainer(containerName);
             }
         });
-        protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_ARMOR_DAMAGE, ClientboundPackets26_3.SET_EQUIPMENT, wrapper -> {
+        protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_ARMOR_DAMAGE, ClientboundPackets26_4.SET_EQUIPMENT, wrapper -> {
             if (!wrapper.user().get(GameSessionStorage.class).isInventoryServerAuthoritative()) {
                 wrapper.cancel();
                 return;
@@ -786,7 +786,7 @@ public final class InventoryPackets {
                     case Body -> EquipmentSlot.BODY;
                 };
                 wrapper.write(Types.BYTE, (byte) (equipmentSlot.ordinal() | (i < (size - 1) ? Byte.MIN_VALUE : 0))); // slot
-                wrapper.write(VersionedTypes.V26_3.item, wrapper.user().get(ItemRewriter.class).javaItem(item)); // item
+                wrapper.write(VersionedTypes.V26_4.item, wrapper.user().get(ItemRewriter.class).javaItem(item)); // item
             }
         });
 
@@ -812,7 +812,7 @@ public final class InventoryPackets {
         protocol.registerServerbound(ServerboundPackets26_3.SET_CREATIVE_MODE_SLOT, null, wrapper -> {
             wrapper.cancel();
             final short slot = wrapper.read(Types.SHORT); // slot
-            final Item item = wrapper.read(VersionedTypes.V26_3.lengthPrefixedItem).copy(); // item
+            final Item item = wrapper.read(VersionedTypes.V26_4.lengthPrefixedItem).copy(); // item
             final UserConnection user = wrapper.user();
             user.get(InventoryRequestTracker.class).executeWhenIdle(() -> handleCreativeSlot(user, slot, item));
         });

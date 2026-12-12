@@ -21,7 +21,7 @@ import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
-import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InteractPacketPayload_Action;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ActorSwingSource;
@@ -63,7 +63,7 @@ public final class PlayerActionPacketFactory {
     }
 
     public static void sendJavaSetPassengers(final UserConnection user, final Entity vehicle) {
-        final PacketWrapper setPassengersPacket = PacketWrapper.create(ClientboundPackets26_3.SET_PASSENGERS, user);
+        final PacketWrapper setPassengersPacket = PacketWrapper.create(ClientboundPackets26_4.SET_PASSENGERS, user);
         writeJavaSetPassengers(setPassengersPacket, vehicle);
         setPassengersPacket.send(BedrockProtocol.class);
     }
