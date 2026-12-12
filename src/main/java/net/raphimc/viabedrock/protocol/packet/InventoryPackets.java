@@ -256,6 +256,7 @@ public final class InventoryPackets {
                     final boolean serverInitiated = wrapper.read(Types.BOOLEAN); // server initiated
 
                     final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
+                    inventoryTracker.cancelOpeningClicks();
                     final Container container = serverInitiated ? inventoryTracker.getCurrentContainer() : inventoryTracker.getPendingCloseContainer();
                     if (container == null) {
                         wrapper.cancel();
@@ -812,12 +813,20 @@ public final class InventoryPackets {
             final byte button = wrapper.read(Types.BYTE); // button
             final ContainerInput action = ContainerInput.values()[wrapper.read(Types.VAR_INT)]; // action
             final UserConnection user = wrapper.user();
-            final Container menu = user.get(InventoryTracker.class).getContainerServerbound((byte) containerId);
-            final boolean ordinaryPickup = action == ContainerInput.PICKUP && (button == 0 || button == 1)
-                && (menu instanceof ChestContainer && slot >= 0 && slot < menu.size() + 36
-                    || menu instanceof InventoryContainer && slot >= 9 && slot < 45);
-            user.get(InventoryRequestTracker.class).executeWhenIdle(() ->
-                handleContainerClick(user, containerId, revision, slot, button, action), ordinaryPickup ? menu : null);
+            final InventoryTracker tracker = user.get(InventoryTracker.class);
+            final Container menu = tracker.getContainerServerbound((byte) containerId);
+            if (menu == null && containerId == ContainerID.CONTAINER_ID_INVENTORY.getValue() && !tracker.isAnyScreenOpen()
+                && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.SURVIVAL) {
+                final InventoryTracker.OpeningClick pending = tracker.queueOpeningClick(
+                    opened -> queueClick(user, opened, containerId, revision, slot, button, action));
+                if (pending == InventoryTracker.OpeningClick.OPEN) {
+                    PacketFactory.sendBedrockOpenInventory(user);
+                } else if (pending == InventoryTracker.OpeningClick.RESYNC) {
+                    PacketFactory.sendJavaContainerSetContent(user, tracker.getInventoryContainer());
+                }
+            } else {
+                queueClick(user, menu, containerId, revision, slot, button, action);
+            }
         });
         protocol.registerServerbound(ServerboundPackets26_3.SELECT_TRADE, null, wrapper -> {
             wrapper.cancel();
@@ -901,6 +910,7 @@ public final class InventoryPackets {
                     final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
                     final byte containerId = wrapper.get(Types.BYTE, 0);
                     final Container container = inventoryTracker.getContainerServerbound(containerId);
+                    inventoryTracker.cancelOpeningClicks();
                     if (container == null) {
                         wrapper.cancel();
                         return;
@@ -1027,6 +1037,18 @@ public final class InventoryPackets {
         return container == inventoryTracker.getInventoryContainer()
             || container == inventoryTracker.getArmorContainer()
             || container == inventoryTracker.getOffhandContainer();
+    }
+
+    private static void queueClick(final UserConnection user, final Container menu, final int containerId, final int revision,
+                                   final short slot, final byte button, final ContainerInput action) {
+        final boolean ordinaryPickup = action == ContainerInput.PICKUP && (button == 0 || button == 1)
+            && (menu instanceof ChestContainer && slot >= 0 && slot < menu.size() + 36
+                || menu instanceof InventoryContainer && slot >= 9 && slot < 45);
+        user.get(InventoryRequestTracker.class).executeWhenIdle(() -> {
+            if (menu == null || user.get(InventoryTracker.class).getCurrentContainer() == menu) {
+                handleContainerClick(user, containerId, revision, slot, button, action);
+            }
+        }, ordinaryPickup ? menu : null);
     }
 
     private static void handleContainerClick(final UserConnection user, final int containerId, final int revision,

@@ -49,15 +49,21 @@ import net.raphimc.viabedrock.protocol.rewriter.BlockStateRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 
 public class InventoryTracker extends StoredObject {
 
     private static final int PLAYER_INVENTORY_REFRESH_DELAY_TICKS = 2;
-    private static final int OFFHAND_SWAP_OPEN_TIMEOUT_TICKS = 40;
+    private static final int INVENTORY_OPEN_TIMEOUT_TICKS = 40;
+    private static final int MAX_OPENING_CLICKS = 32;
+    private final Deque<Consumer<InventoryContainer>> openingClicks = new ArrayDeque<>();
+    private int inventoryOpenTicks;
 
     private final AuthoritativePickupTracker authoritativePickups = new AuthoritativePickupTracker();
     private final InventoryContainer inventoryContainer = new InventoryContainer(this.user());
@@ -170,6 +176,11 @@ public class InventoryTracker extends StoredObject {
     }
 
     public void tick() {
+        if (!this.openingClicks.isEmpty() && --this.inventoryOpenTicks <= 0) {
+            this.cancelOpeningClicks();
+            PacketFactory.sendJavaContainerSetContent(this.user(), this.inventoryContainer);
+        }
+
         if (this.offhandSwapPending && --this.offhandSwapOpenTicks <= 0) {
             this.offhandSwapPending = false;
             PacketFactory.sendBedrockContainerClose(this.user(), (byte) -1, ContainerType.NONE);
@@ -247,7 +258,7 @@ public class InventoryTracker extends StoredObject {
     }
 
     public void requestOffhandSwap() {
-        if (this.offhandSwapPending || this.offhandSwapInProgress || this.pendingCloseContainer != null || this.currentForm != null) {
+        if (!this.openingClicks.isEmpty() || this.offhandSwapPending || this.offhandSwapInProgress || this.pendingCloseContainer != null || this.currentForm != null) {
             return;
         }
         if (this.currentContainer instanceof InventoryContainer inventory) {
@@ -260,11 +271,39 @@ public class InventoryTracker extends StoredObject {
         }
 
         this.offhandSwapPending = true;
-        this.offhandSwapOpenTicks = OFFHAND_SWAP_OPEN_TIMEOUT_TICKS;
+        this.offhandSwapOpenTicks = INVENTORY_OPEN_TIMEOUT_TICKS;
         PacketFactory.sendBedrockOpenInventory(this.user());
     }
 
+    // Java opens its own inventory locally. On a proxy the first click may even be
+    // the first indication that the screen is open. Wait for the server's menu ID.
+    public OpeningClick queueOpeningClick(final Consumer<InventoryContainer> click) {
+        if (this.isAnyScreenOpen() || this.offhandSwapPending || this.openingClicks.size() >= MAX_OPENING_CLICKS) {
+            this.cancelOpeningClicks();
+            return OpeningClick.RESYNC;
+        }
+        this.openingClicks.addLast(click);
+        if (this.openingClicks.size() == 1) {
+            this.inventoryOpenTicks = INVENTORY_OPEN_TIMEOUT_TICKS;
+            return OpeningClick.OPEN;
+        }
+        return OpeningClick.QUEUED;
+    }
+
+    public enum OpeningClick {
+        OPEN, QUEUED, RESYNC
+    }
+
+    public void cancelOpeningClicks() {
+        this.openingClicks.clear();
+        this.inventoryOpenTicks = 0;
+    }
+
     public void onInventoryContainerOpened(final InventoryContainer inventory) {
+        while (!this.openingClicks.isEmpty()) {
+            this.openingClicks.removeFirst().accept(inventory);
+        }
+
         if (!this.offhandSwapPending) {
             return;
         }
@@ -351,6 +390,9 @@ public class InventoryTracker extends StoredObject {
         if (this.isContainerOpen()) {
             throw new IllegalStateException("There is already another container open");
         }
+        if (!(container instanceof InventoryContainer)) {
+            this.cancelOpeningClicks();
+        }
         this.currentContainer = container;
     }
 
@@ -363,6 +405,7 @@ public class InventoryTracker extends StoredObject {
     }
 
     public void setCurrentForm(final IntObjectPair<Form> currentForm) {
+        this.cancelOpeningClicks();
         this.currentForm = currentForm;
     }
 
