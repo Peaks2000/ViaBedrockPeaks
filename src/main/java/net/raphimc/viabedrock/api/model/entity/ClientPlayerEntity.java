@@ -339,12 +339,20 @@ public class ClientPlayerEntity extends PlayerEntity {
         this.movementPredictions.recordTakeoff(this.age);
     }
 
-    public Position3f recordVehiclePrediction(final Entity vehicle) {
+    public Position3f recordVehiclePrediction(final Entity vehicle, final float[] velocitySnapshot) {
         final Position3f position = vehicle.position();
         final Position3f movement = this.vehiclePredictions.movementSinceLastSnapshot(position);
-        this.vehiclePredictions.record(this.age, position, movement, vehicle.isOnGround(), false, false,
-            this.gameSession.getMovementRewindHistorySize());
-        return movement;
+        final Position3f velocity = velocitySnapshot == null ? movement
+            : new Position3f(velocitySnapshot[0], velocitySnapshot[1], velocitySnapshot[2]);
+        this.vehiclePredictions.recordVehicle(this.age, position, movement, vehicle.isOnGround(),
+            this.gameSession.getMovementRewindHistorySize(), new MovementPredictionTracker.VehicleMotion(
+                velocity, new Position2f(vehicle.rotation().x(), vehicle.rotation().y())));
+        return velocity;
+    }
+
+    public MovementPredictionTracker.VehicleMotion replayVehicleMotion(final long tick, final Position3f velocity,
+                                                                        final Position2f rotation) {
+        return this.vehiclePredictions.replayVehicleMotion(tick, new MovementPredictionTracker.VehicleMotion(velocity, rotation));
     }
 
     public MovementPredictionTracker.Correction replayVehicleCorrection(final Entity vehicle, final long tick,
@@ -398,6 +406,18 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public boolean isRiding() {
         return this.mountRuntimeId != -1;
+    }
+
+    public boolean isOnLadder() {
+        final ChunkTracker chunks = this.user.get(ChunkTracker.class);
+        final BlockStateRewriter rewriter = this.user.get(BlockStateRewriter.class);
+        if (chunks == null || rewriter == null) {
+            return false;
+        }
+        final BlockPosition feet = new BlockPosition((int) Math.floor(this.position.x()),
+            (int) Math.floor(this.position.y() - this.eyeOffset() + 0.001F), (int) Math.floor(this.position.z()));
+        final BlockState state = rewriter.blockState(chunks.getBlockState(feet));
+        return state != null && "ladder".equals(state.identifier());
     }
 
     /**

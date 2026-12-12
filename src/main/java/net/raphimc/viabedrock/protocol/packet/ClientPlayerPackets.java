@@ -242,14 +242,15 @@ public final class ClientPlayerPackets {
                         return;
                     }
                     final Position2f currentRotation = new Position2f(vehicle.rotation().x(), vehicle.rotation().y());
-                    final Position2f rotation = tick == clientPlayer.age() ? vehicleRotation : currentRotation;
-                    if (!correction.changesClientMovement(vehicle.position(), vehicle.isOnGround())
-                        && rotation.equals(currentRotation)) {
-                        wrapper.cancel();
-                        return;
+                    final MovementPredictionTracker.VehicleMotion motion = clientPlayer.replayVehicleMotion(tick, velocity, vehicleRotation);
+                    if (correction.changesClientMovement(vehicle.position(), vehicle.isOnGround())
+                        || !motion.rotation().equals(currentRotation)) {
+                        clientPlayer.updateVehiclePrediction(vehicle, correction.position(), motion.rotation(), correction.onGround());
+                        writeJavaVehicleMove(wrapper, vehicle);
+                        wrapper.send(BedrockProtocol.class);
                     }
-                    clientPlayer.updateVehiclePrediction(vehicle, correction.position(), rotation, correction.onGround());
-                    writeJavaVehicleMove(wrapper, vehicle);
+                    wrapper.cancel();
+                    PacketFactory.sendJavaEntityVelocity(wrapper.user(), vehicle.javaId(), motion.velocity());
                 }
                 default -> throw new IllegalStateException("Unhandled RewindType: " + rewindType);
             }
@@ -621,7 +622,8 @@ public final class ClientPlayerPackets {
 
             final Position3f positionDelta = clientPlayer.position().subtract(prevPosition);
             final Entity vehicle = clientPlayer.clientPredictedVehicle();
-            final Position3f vehicleMovement = vehicle != null ? clientPlayer.recordVehiclePrediction(vehicle) : null;
+            final float[] vehicleVelocity = wrapper.user().getChannel().attr(PlayerFluidInput.VEHICLE_VELOCITY).getAndSet(null);
+            final Position3f vehicleMovement = vehicle != null ? clientPlayer.recordVehiclePrediction(vehicle, vehicleVelocity) : null;
             if (vehicle == null) {
                 clientPlayer.recordMovementPrediction(positionDelta);
             }
@@ -693,7 +695,17 @@ public final class ClientPlayerPackets {
                 // or partial movement before impact, neither of which is momentum.
                 velocity = new Position3f(fluid.velocityX(), fluid.velocityY(), fluid.velocityZ());
             } else if (fluid == null && clientPlayer.isOnClimbable() && positionDelta.y() > 0F) {
-                velocity = new Position3f(positionDelta.x() * 0.91F, positionDelta.y(), positionDelta.z() * 0.91F);
+                final boolean straightLadderAscent = !clientPlayer.isRiding()
+                    && clientPlayer.isOnLadder() && clientPlayer.inputFlags().contains(InputFlag.JUMP)
+                    && !clientPlayer.effects().containsKey("minecraft:levitation")
+                    && positionDelta.y() >= 0.1F && positionDelta.y() <= 0.201F
+                    && Math.abs(positionDelta.x()) < 0.03F && Math.abs(positionDelta.z()) < 0.03F;
+                velocity = new Position3f(positionDelta.x() * 0.91F,
+                    straightLadderAscent ? 0.2F : positionDelta.y(), positionDelta.z() * 0.91F);
+                if (straightLadderAscent) {
+                    // Vanilla Java applies gravity to the climb speed between ticks.
+                    PacketFactory.sendJavaEntityVelocity(wrapper.user(), clientPlayer.javaId(), velocity);
+                }
             } else if (fluid == null && waterContact) {
                 final float horizontalDrag = clientPlayer.isSprinting() ? 0.9F : 0.8F;
                 velocity = new Position3f(positionDelta.x() * horizontalDrag,

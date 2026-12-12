@@ -10,6 +10,8 @@
 package net.raphimc.viabedrock.protocol.storage;
 
 import net.raphimc.viabedrock.protocol.model.Position3f;
+import net.raphimc.viabedrock.protocol.model.Position2f;
+import net.raphimc.viabedrock.api.util.MathUtil;
 
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -53,12 +55,23 @@ public final class MovementPredictionTracker {
     public void record(final long tick, final Position3f position, final Position3f movement, final boolean onGround,
                        final boolean horizontalCollision, final boolean continuousVerticalMovement,
                        final int rewindHistorySize) {
+        this.record(tick, position, movement, onGround, horizontalCollision, continuousVerticalMovement, rewindHistorySize, null);
+    }
+
+    public void recordVehicle(final long tick, final Position3f position, final Position3f movement, final boolean onGround,
+                              final int rewindHistorySize, final VehicleMotion motion) {
+        this.record(tick, position, movement, onGround, false, false, rewindHistorySize, motion);
+    }
+
+    private void record(final long tick, final Position3f position, final Position3f movement, final boolean onGround,
+                        final boolean horizontalCollision, final boolean continuousVerticalMovement,
+                        final int rewindHistorySize, final VehicleMotion motion) {
         final var previous = this.snapshots.lowerEntry(tick);
         if (previous != null && previous.getValue().onGround() && !onGround && movement.y() > CORRECTION_EPSILON) {
             this.lastTakeoffTick = tick;
         }
         this.snapshots.put(tick, new Snapshot(
-            position, movement, onGround, horizontalCollision, continuousVerticalMovement, false, false
+            position, movement, onGround, horizontalCollision, continuousVerticalMovement, false, false, motion
         ));
 
         // A rewind size of N permits the current tick and N earlier ticks.
@@ -141,7 +154,7 @@ public final class MovementPredictionTracker {
             return new Snapshot(replayed, snapshot.movement(),
                 snapshotTick == tick ? authoritativeOnGround : snapshot.onGround(),
                 snapshot.horizontalCollision(), snapshot.continuousVerticalMovement(),
-                snapshot.correctedX() || correctedX, snapshot.correctedZ() || correctedZ);
+                snapshot.correctedX() || correctedX, snapshot.correctedZ() || correctedZ, snapshot.vehicleMotion());
         });
 
         final Position3f replayedPosition = new Position3f(
@@ -155,6 +168,29 @@ public final class MovementPredictionTracker {
         final boolean replayedOnGround = tick == currentTick ? authoritativeOnGround : currentOnGround;
         return new Correction(replayedPosition, replayedOnGround, true, stabilizeX && !preserveX,
             stabilizeZ && !preserveZ, stabilizeVertical);
+    }
+
+    public VehicleMotion replayVehicleMotion(final long tick, final VehicleMotion authoritative) {
+        final Snapshot corrected = this.snapshots.get(tick);
+        if (corrected == null || corrected.vehicleMotion() == null) {
+            return authoritative;
+        }
+
+        final VehicleMotion historical = corrected.vehicleMotion();
+        final Position3f velocityDelta = authoritative.velocity().subtract(historical.velocity());
+        final float pitchDelta = authoritative.rotation().x() - historical.rotation().x();
+        final float yawDelta = MathUtil.wrapDegrees(authoritative.rotation().y() - historical.rotation().y());
+        this.snapshots.tailMap(tick, true).replaceAll((snapshotTick, snapshot) -> {
+            final VehicleMotion motion = snapshot.vehicleMotion();
+            return snapshot.withVehicleMotion(snapshotTick == tick ? authoritative : new VehicleMotion(
+                motion.velocity().add(velocityDelta),
+                new Position2f(MathUtil.wrapDegrees(motion.rotation().x() + pitchDelta),
+                    MathUtil.wrapDegrees(motion.rotation().y() + yawDelta))));
+        });
+        return this.snapshots.lastEntry().getValue().vehicleMotion();
+    }
+
+    public record VehicleMotion(Position3f velocity, Position2f rotation) {
     }
 
     private static boolean rejectedMovement(final float movement, final float correction, final float velocity,
@@ -176,7 +212,12 @@ public final class MovementPredictionTracker {
     }
 
     private record Snapshot(Position3f position, Position3f movement, boolean onGround, boolean horizontalCollision,
-                            boolean continuousVerticalMovement, boolean correctedX, boolean correctedZ) {
+                            boolean continuousVerticalMovement, boolean correctedX, boolean correctedZ, VehicleMotion vehicleMotion) {
+
+        private Snapshot withVehicleMotion(final VehicleMotion motion) {
+            return new Snapshot(this.position, this.movement, this.onGround, this.horizontalCollision,
+                this.continuousVerticalMovement, this.correctedX, this.correctedZ, motion);
+        }
     }
 
 }

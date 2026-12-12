@@ -22,6 +22,7 @@ import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.minecraft.blockentity.BlockEntity;
 import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.Vector3d;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
@@ -76,6 +77,13 @@ public final class PacketFactory {
         packet.write(Types.OPTIONAL_GLOBAL_POSITION, null); // last death position
         packet.write(Types.VAR_INT, 0); // portal cooldown
         packet.write(Types.VAR_INT, 64); // sea level
+    }
+
+    public static void sendJavaEntityVelocity(final UserConnection user, final int entityId, final Position3f velocity) {
+        final PacketWrapper update = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_MOTION, user);
+        update.write(Types.VAR_INT, entityId);
+        update.write(Types.LOW_PRECISION_VECTOR, new Vector3d(velocity.x(), velocity.y(), velocity.z()));
+        update.send(BedrockProtocol.class);
     }
 
     public static void sendJavaBlockDestroyProgress(final UserConnection user, final int id, final BlockPosition position, final int stage) {
