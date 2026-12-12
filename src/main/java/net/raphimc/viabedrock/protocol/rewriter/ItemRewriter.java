@@ -363,6 +363,13 @@ public class ItemRewriter extends StoredObject {
         return bedrockItems;
     }
 
+    public boolean isBoatItem(final BedrockItem item) {
+        final String identifier = this.items.inverse().get(item.identifier());
+        return identifier != null && identifier.startsWith("minecraft:")
+            && (identifier.equals("minecraft:boat") || identifier.equals("minecraft:chest_boat")
+                || identifier.endsWith("_boat") || identifier.endsWith("_raft"));
+    }
+
     public int maxStackSize(final BedrockItem bedrockItem) {
         if (bedrockItem == null || bedrockItem.isEmpty()) {
             return 64;

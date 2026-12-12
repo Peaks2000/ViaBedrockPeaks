@@ -26,6 +26,7 @@ import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.util.EnumUtil;
+import net.raphimc.viabedrock.api.util.MathUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
@@ -71,6 +72,7 @@ public class Entity {
 
     // Mounting
     protected List<Long> passengers = new ArrayList<>();
+    private Long controllingPassenger;
     protected long mountRuntimeId = -1;
 
     public Entity(final UserConnection user, final long uniqueId, final long runtimeId, final String type, final int javaId, final UUID javaUuid, final EntityTypes26_3 javaType) {
@@ -172,7 +174,15 @@ public class Entity {
     }
 
     public float eyeOffset() {
-        return 0F;
+        return this.isBoat() ? 0.375F : 0F;
+    }
+
+    public boolean isBoat() {
+        return "minecraft:boat".equals(this.type) || "minecraft:chest_boat".equals(this.type);
+    }
+
+    public float javaYaw(final float bedrockYaw) {
+        return this.isBoat() ? MathUtil.wrapDegrees(bedrockYaw - 90F) : bedrockYaw;
     }
 
     public long uniqueId() {
@@ -264,14 +274,28 @@ public class Entity {
         this.hasBossBar = hasBossBar;
     }
 
-    public void addPassenger(final long passengerRuntimeId) {
-        if (!this.passengers.contains(passengerRuntimeId)) {
-            this.passengers.add(passengerRuntimeId);
+    public void addPassenger(final long passengerUniqueId, final boolean controlling) {
+        if (!controlling && this.passengers.contains(passengerUniqueId) && !this.isControlledBy(passengerUniqueId)) {
+            return;
+        }
+        this.passengers.remove(passengerUniqueId);
+        this.passengers.add(controlling ? 0 : this.passengers.size(), passengerUniqueId);
+        if (controlling) {
+            this.controllingPassenger = passengerUniqueId;
+        } else if (this.isControlledBy(passengerUniqueId)) {
+            this.controllingPassenger = null;
         }
     }
 
-    public void removePassenger(final long passengerRuntimeId) {
-        this.passengers.remove(passengerRuntimeId);
+    public void removePassenger(final long passengerUniqueId) {
+        this.passengers.remove(passengerUniqueId);
+        if (this.isControlledBy(passengerUniqueId)) {
+            this.controllingPassenger = null;
+        }
+    }
+
+    public boolean isControlledBy(final long passengerUniqueId) {
+        return this.controllingPassenger != null && this.controllingPassenger == passengerUniqueId;
     }
 
     public List<Long> passengers() {

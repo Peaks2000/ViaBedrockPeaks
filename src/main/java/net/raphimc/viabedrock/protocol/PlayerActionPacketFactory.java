@@ -21,7 +21,7 @@ import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
-import com.viaversion.viaversion.protocols.v1_21_9to1_21_11.packet.ClientboundPackets1_21_11;
+import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
 import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InteractPacketPayload_Action;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ActorSwingSource;
@@ -32,6 +32,7 @@ import net.raphimc.viabedrock.protocol.storage.EntityTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 import java.util.Locale;
+import java.util.Objects;
 
 public final class PlayerActionPacketFactory {
 
@@ -62,14 +63,17 @@ public final class PlayerActionPacketFactory {
     }
 
     public static void sendJavaSetPassengers(final UserConnection user, final Entity vehicle) {
-        final EntityTracker entityTracker = user.get(EntityTracker.class);
-        final PacketWrapper setPassengersPacket = PacketWrapper.create(ClientboundPackets1_21_11.SET_PASSENGERS, user);
-        setPassengersPacket.write(Types.VAR_INT, vehicle.javaId()); // vehicle
-        setPassengersPacket.write(Types.VAR_INT, vehicle.passengers().size()); // number of passengers
-        for (long passengerUid : vehicle.passengers()) {
-            setPassengersPacket.write(Types.VAR_INT, entityTracker.getEntityByUid(passengerUid).javaId()); // passenger id
-        }
+        final PacketWrapper setPassengersPacket = PacketWrapper.create(ClientboundPackets26_3.SET_PASSENGERS, user);
+        writeJavaSetPassengers(setPassengersPacket, vehicle);
         setPassengersPacket.send(BedrockProtocol.class);
+    }
+
+    public static void writeJavaSetPassengers(final PacketWrapper packet, final Entity vehicle) {
+        final EntityTracker entities = packet.user().get(EntityTracker.class);
+        final int[] passengers = vehicle.passengers().stream().map(entities::getEntityByUid).filter(Objects::nonNull)
+            .mapToInt(Entity::javaId).toArray();
+        packet.write(Types.VAR_INT, vehicle.javaId());
+        packet.write(Types.VAR_INT_ARRAY_PRIMITIVE, passengers);
     }
 
     private PlayerActionPacketFactory() {

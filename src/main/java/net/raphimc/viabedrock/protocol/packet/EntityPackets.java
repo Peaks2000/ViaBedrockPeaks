@@ -63,6 +63,7 @@ import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.EntityAttribute;
 import net.raphimc.viabedrock.protocol.model.EntityEffect;
 import net.raphimc.viabedrock.protocol.model.Position3f;
+import net.raphimc.viabedrock.protocol.model.Position2f;
 import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.resourcepack.CustomEntityResourceRewriter;
 import net.raphimc.viabedrock.protocol.storage.EntityPropertyTracker;
@@ -145,11 +146,11 @@ public final class EntityPackets {
             wrapper.write(Types.UUID, entity.javaUuid()); // uuid
             wrapper.write(Types.VAR_INT, entity.javaType().getId()); // type id
             wrapper.write(Types.DOUBLE, (double) position.x()); // x
-            wrapper.write(Types.DOUBLE, (double) position.y()); // y
+            wrapper.write(Types.DOUBLE, (double) position.y() - entity.eyeOffset()); // y
             wrapper.write(Types.DOUBLE, (double) position.z()); // z
             wrapper.write(Types.LOW_PRECISION_VECTOR, new Vector3d(motion.x(), motion.y(), motion.z())); // velocity
             wrapper.write(Types.BYTE, MathUtil.float2Byte(rotation.x())); // pitch
-            wrapper.write(Types.BYTE, MathUtil.float2Byte(rotation.y())); // yaw
+            wrapper.write(Types.BYTE, MathUtil.float2Byte(entity.javaYaw(rotation.y()))); // yaw
             wrapper.write(Types.BYTE, MathUtil.float2Byte(rotation.z())); // head yaw
             wrapper.write(Types.VAR_INT, javaSpawnData(wrapper.user().get(BlockStateRewriter.class), type, entityData)); // data
             wrapper.send(BedrockProtocol.class);
@@ -244,6 +245,16 @@ public final class EntityPackets {
                 return;
             }
 
+            final ClientPlayerEntity clientPlayer = entityTracker.getClientPlayer();
+            if (entity == clientPlayer.clientPredictedVehicle()) {
+                if (teleported || forceMoveLocalEntity) {
+                    clientPlayer.syncVehiclePosition(entity, position, new Position2f(pitch, yaw), onGround);
+                    ClientPlayerPackets.writeJavaVehicleMove(wrapper, entity);
+                } else {
+                    wrapper.cancel();
+                }
+                return;
+            }
             entity.setPosition(position);
             entity.setRotation(new Position3f(pitch, yaw, headYaw));
             entity.setOnGround(onGround);
@@ -255,7 +266,7 @@ public final class EntityPackets {
             wrapper.write(Types.DOUBLE, (double) position.y() - entity.eyeOffset()); // y
             wrapper.write(Types.DOUBLE, (double) position.z()); // z
             wrapper.write(Types.VAR_INT, INTERPOLATION_STEP_TICKS);
-            wrapper.write(Types.FLOAT, yaw); // yaw
+            wrapper.write(Types.FLOAT, entity.javaYaw(yaw)); // yaw
             wrapper.write(Types.FLOAT, pitch); // pitch
             wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
 
@@ -321,6 +332,19 @@ public final class EntityPackets {
                 return;
             }
 
+            final ClientPlayerEntity clientPlayer = entityTracker.getClientPlayer();
+            if (entity == clientPlayer.clientPredictedVehicle()) {
+                if (teleported || forceMoveLocalEntity) {
+                    final Position3f position = entity.position().withOptionalCoordinates(hasX, x, hasY, y, hasZ, z);
+                    final Position2f rotation = new Position2f(hasPitch ? MathUtil.byte2Float(pitch) : entity.rotation().x(),
+                        hasYaw ? MathUtil.byte2Float(yaw) : entity.rotation().y());
+                    clientPlayer.syncVehiclePosition(entity, position, rotation, onGround);
+                    ClientPlayerPackets.writeJavaVehicleMove(wrapper, entity);
+                } else {
+                    wrapper.cancel();
+                }
+                return;
+            }
             entity.setPosition(entity.position().withOptionalCoordinates(hasX, x, hasY, y, hasZ, z));
             entity.setRotation(entity.rotation().withOptionalCoordinates(
                 hasPitch, MathUtil.byte2Float(pitch),
@@ -339,7 +363,7 @@ public final class EntityPackets {
             wrapper.write(Types.DOUBLE, (double) entity.position().y() - entity.eyeOffset()); // y
             wrapper.write(Types.DOUBLE, (double) entity.position().z()); // z
             wrapper.write(Types.VAR_INT, INTERPOLATION_STEP_TICKS);
-            wrapper.write(Types.FLOAT, entity.rotation().y()); // yaw
+            wrapper.write(Types.FLOAT, entity.javaYaw(entity.rotation().y())); // yaw
             wrapper.write(Types.FLOAT, entity.rotation().x()); // pitch
             wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
         });
