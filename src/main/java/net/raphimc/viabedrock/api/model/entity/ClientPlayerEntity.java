@@ -330,7 +330,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     public void recordMovementPrediction(final Position3f movement) {
         this.movementPredictions.record(
             this.age, this.position, movement, this.onGround, this.horizontalCollision,
-            this.hasContinuousVerticalMovement() || this.clientWaterContact,
+            this.hasContinuousVerticalMovement(),
             this.gameSession.getMovementRewindHistorySize()
         );
     }
@@ -366,18 +366,38 @@ public class ClientPlayerEntity extends PlayerEntity {
         final boolean verticalStabilizationInput = this.inputFlags.contains(InputFlag.SHIFT);
         return this.movementPredictions.replay(
             tick, position, velocity, onGround, this.age, this.position, this.onGround, this.horizontalCollision,
-            verticalStabilizationInput, this.hasContinuousVerticalMovement() || this.clientWaterContact
+            verticalStabilizationInput, this.hasContinuousVerticalMovement()
         );
     }
 
     /** True when Java is moving vertically without normal gravity/jump reconciliation. */
     public boolean hasContinuousVerticalMovement() {
-        return this.abilities.getBooleanValue(AbilitiesIndex.Flying) || this.isOnClimbable();
+        return this.abilities.getBooleanValue(AbilitiesIndex.Flying) || this.isOnClimbable() || this.clientWaterContact;
     }
 
     public void updateMovementEnvironment(final boolean climbing, final boolean waterContact) {
         this.clientClimbing = climbing;
         this.clientWaterContact = waterContact;
+    }
+
+    public boolean isWaterAt(final float y) {
+        final ChunkTracker chunks = this.user.get(ChunkTracker.class);
+        final BlockStateRewriter rewriter = this.user.get(BlockStateRewriter.class);
+        if (chunks == null || rewriter == null) {
+            return false;
+        }
+        final BlockPosition block = new BlockPosition((int) Math.floor(this.position.x()),
+            (int) Math.floor(y), (int) Math.floor(this.position.z()));
+        return isWater(rewriter.blockState(chunks.getBlockState(block)))
+            || isWater(rewriter.blockState(chunks.getBlockState(1, block)));
+    }
+
+    private static boolean isWater(final BlockState state) {
+        return state != null && ("water".equals(state.identifier()) || "flowing_water".equals(state.identifier()));
+    }
+
+    public boolean isRiding() {
+        return this.mountRuntimeId != -1;
     }
 
     /**

@@ -35,6 +35,7 @@ import net.raphimc.viabedrock.api.modinterface.ViaBedrockUtilityInterface;
 import net.raphimc.viabedrock.api.resourcepack.definition.EntityDefinitions;
 import net.raphimc.viabedrock.api.util.MathUtil;
 import net.raphimc.viabedrock.api.util.MoLangEngine;
+import net.raphimc.viabedrock.api.util.PacketFactory;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
@@ -356,18 +357,9 @@ public class CustomEntity extends Entity {
 
         public void updatePositionAndRotation() {
             final PacketWrapper entityPositionSync = PacketWrapper.create(ClientboundPackets26_4.ENTITY_POSITION_SYNC, this.user);
-            entityPositionSync.write(Types.VAR_INT, this.javaId()); // entity id
-            entityPositionSync.write(Types.VAR_INT, 1); // Stepped
-            entityPositionSync.write(Types.VAR_INT, 1); // 1 step
-            entityPositionSync.write(Types.DOUBLE, (double) CustomEntity.this.position.x()); // x
-            entityPositionSync.write(Types.DOUBLE, (double) CustomEntity.this.position.y()); // y
-            entityPositionSync.write(Types.DOUBLE, (double) CustomEntity.this.position.z()); // z
-            entityPositionSync.write(Types.VAR_INT, 3); // INTERPOLATION_STEP_TICKS
-            entityPositionSync.write(Types.BOOLEAN, false); // Start immediately
-            entityPositionSync.write(Types.FLOAT, CustomEntity.this.rotation.y()); // yaw
-            entityPositionSync.write(Types.FLOAT, CustomEntity.this.rotation.x()); // pitch
-            entityPositionSync.write(Types.FLOAT, CustomEntity.this.rotation.z()); // head yaw
-            entityPositionSync.write(Types.BOOLEAN, CustomEntity.this.isOnGround()); // on ground
+            PacketFactory.writeJavaEntityPosition(entityPositionSync, this.javaId(), CustomEntity.this.position.x(),
+                CustomEntity.this.position.y(), CustomEntity.this.position.z(), CustomEntity.this.rotation.y(),
+                CustomEntity.this.rotation.x(), CustomEntity.this.rotation.z(), CustomEntity.this.isOnGround());
             entityPositionSync.send(BedrockProtocol.class);
         }
 

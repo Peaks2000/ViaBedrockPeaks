@@ -607,10 +607,16 @@ public final class ClientPlayerPackets {
 
             final float[] fluidSnapshot = wrapper.user().getChannel().attr(PlayerFluidInput.KEY).getAndSet(null);
             final PlayerFluidInput fluid = fluidSnapshot != null ? PlayerFluidInput.decode(fluidSnapshot) : null;
-            clientPlayer.updateMovementEnvironment(fluid != null && fluid.climbing(), fluid != null && fluid.waterContact());
-            if (fluid != null && fluid.swimming() != clientPlayer.clientSwimming()) {
-                clientPlayer.setClientSwimming(fluid.swimming());
-                clientPlayer.addAuthInputData(fluid.swimming() ? PlayerAuthInputData.StartSwimming : PlayerAuthInputData.StopSwimming);
+            // Standalone consumers receive ordinary Java input packets without the Fabric motion snapshot.
+            final boolean waterContact = fluid != null ? fluid.waterContact()
+                : clientPlayer.isWaterAt(clientPlayer.position().y() - clientPlayer.eyeOffset());
+            final boolean swimming = fluid != null ? fluid.swimming()
+                : waterContact && !clientPlayer.isRiding() && clientPlayer.isSprinting()
+                    && (clientPlayer.clientSwimming() || clientPlayer.isWaterAt(clientPlayer.position().y()));
+            clientPlayer.updateMovementEnvironment(fluid != null && fluid.climbing(), waterContact);
+            if (swimming != clientPlayer.clientSwimming()) {
+                clientPlayer.setClientSwimming(swimming);
+                clientPlayer.addAuthInputData(swimming ? PlayerAuthInputData.StartSwimming : PlayerAuthInputData.StopSwimming);
             }
 
             final Position3f positionDelta = clientPlayer.position().subtract(prevPosition);
@@ -686,6 +692,12 @@ public final class ClientPlayerPackets {
                 // Use Java's post-collision velocity. Travel distance can include a step up
                 // or partial movement before impact, neither of which is momentum.
                 velocity = new Position3f(fluid.velocityX(), fluid.velocityY(), fluid.velocityZ());
+            } else if (fluid == null && clientPlayer.isOnClimbable() && positionDelta.y() > 0F) {
+                velocity = new Position3f(positionDelta.x() * 0.91F, positionDelta.y(), positionDelta.z() * 0.91F);
+            } else if (fluid == null && waterContact) {
+                final float horizontalDrag = clientPlayer.isSprinting() ? 0.9F : 0.8F;
+                velocity = new Position3f(positionDelta.x() * horizontalDrag,
+                    positionDelta.y() * 0.8F - (swimming ? 0F : 0.005F), positionDelta.z() * horizontalDrag);
             } else {
                 float dx = positionDelta.x() * 0.98F;
                 float dy = positionDelta.y();

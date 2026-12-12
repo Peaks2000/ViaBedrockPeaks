@@ -15,6 +15,7 @@ import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.util.MathUtil;
+import net.raphimc.viabedrock.api.util.PacketFactory;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.data.generated.java.EntityDataFields;
@@ -69,14 +70,8 @@ final class LegacyEntityDisplay extends Entity {
 
     void sync() {
         final PacketWrapper update = PacketWrapper.create(ClientboundPackets26_4.ENTITY_POSITION_SYNC, this.user);
-        update.write(Types.VAR_INT, this.javaId);
-        update.write(Types.VAR_INT, 1); // Stepped
-        update.write(Types.VAR_INT, 1); // One step
-        this.writePosition(update);
-        update.write(Types.VAR_INT, 3); // Interpolation ticks
-        update.write(Types.FLOAT, this.owner.rotation.y());
-        update.write(Types.FLOAT, this.owner.rotation.x());
-        update.write(Types.BOOLEAN, this.owner.onGround);
+        PacketFactory.writeJavaEntityPosition(update, this.javaId, this.owner.position.x(), this.owner.position.y(),
+            this.owner.position.z(), this.owner.rotation.y(), this.owner.rotation.x(), this.owner.rotation.z(), this.owner.onGround);
         update.send(BedrockProtocol.class);
     }
 

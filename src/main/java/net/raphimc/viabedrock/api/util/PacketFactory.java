@@ -50,6 +50,23 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 public final class PacketFactory {
 
+    public static void writeJavaEntityPosition(final PacketWrapper packet, final int entityId, final double x,
+                                               final double y, final double z, final float yaw, final float pitch,
+                                               final float headYaw, final boolean onGround) {
+        packet.write(Types.VAR_INT, entityId);
+        packet.write(Types.VAR_INT, 1); // Stepped path
+        packet.write(Types.VAR_INT, 1); // One step
+        packet.write(Types.DOUBLE, x);
+        packet.write(Types.DOUBLE, y);
+        packet.write(Types.DOUBLE, z);
+        packet.write(Types.VAR_INT, 3); // Interpolation ticks
+        packet.write(Types.BOOLEAN, false); // Start immediately
+        packet.write(Types.FLOAT, yaw);
+        packet.write(Types.FLOAT, pitch);
+        packet.write(Types.FLOAT, headYaw);
+        packet.write(Types.BOOLEAN, onGround);
+    }
+
     public static void writeJavaSpawnInfo(final PacketWrapper packet, final Dimension dimension, final GameMode gameMode, final boolean flat) {
         packet.write(Types.VAR_INT, dimension.ordinal()); // dimension id
         packet.write(Types.STRING, dimension.getKey()); // dimension name

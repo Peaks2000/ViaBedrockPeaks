@@ -79,7 +79,6 @@ import java.util.logging.Level;
 
 public final class EntityPackets {
 
-    private static final int INTERPOLATION_STEP_TICKS = 3;
     private static final float PAINTING_POS_OFFSET = -0.46875F;
     private static final SwingAnimation DEFAULT_SWING_ANIMATION = new SwingAnimation(EnumTypes.SWING_ANIMATION1_21_11.idFromName("whack"), 6);
 
@@ -231,18 +230,8 @@ public final class EntityPackets {
                     wrapper.setPacketType(ClientboundPackets26_4.PLAYER_POSITION);
                     entityTracker.getClientPlayer().writePlayerPositionPacketToClient(wrapper, Relative.union(Relative.ROTATION, Relative.VELOCITY), true);
                 } else { // force move local entity
-                    wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
-                    wrapper.write(Types.VAR_INT, 1); // Stepped
-                    wrapper.write(Types.VAR_INT, 1); // 1 step
-                    wrapper.write(Types.DOUBLE, (double) entity.position().x()); // x
-                    wrapper.write(Types.DOUBLE, (double) entity.position().y() - entity.eyeOffset()); // y
-                    wrapper.write(Types.DOUBLE, (double) entity.position().z()); // z
-                    wrapper.write(Types.VAR_INT, INTERPOLATION_STEP_TICKS);
-                    wrapper.write(Types.BOOLEAN, false); // Start immediately
-                    wrapper.write(Types.FLOAT, entity.rotation().y()); // yaw
-                    wrapper.write(Types.FLOAT, entity.rotation().x()); // pitch
-                    wrapper.write(Types.FLOAT, entity.rotation().z()); // head yaw
-                    wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
+                    PacketFactory.writeJavaEntityPosition(wrapper, entity.javaId(), position.x(), position.y() - entity.eyeOffset(),
+                        position.z(), yaw, pitch, headYaw, onGround);
                 }
                 return;
             }
@@ -261,16 +250,8 @@ public final class EntityPackets {
             entity.setRotation(new Position3f(pitch, yaw, headYaw));
             entity.setOnGround(onGround);
 
-            wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
-            wrapper.write(Types.VAR_INT, 1); // Stepped
-            wrapper.write(Types.VAR_INT, 1); // 1 step
-            wrapper.write(Types.DOUBLE, (double) position.x()); // x
-            wrapper.write(Types.DOUBLE, (double) position.y() - entity.eyeOffset()); // y
-            wrapper.write(Types.DOUBLE, (double) position.z()); // z
-            wrapper.write(Types.VAR_INT, INTERPOLATION_STEP_TICKS);
-            wrapper.write(Types.FLOAT, entity.javaYaw(yaw)); // yaw
-            wrapper.write(Types.FLOAT, pitch); // pitch
-            wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
+            PacketFactory.writeJavaEntityPosition(wrapper, entity.javaId(), position.x(), position.y() - entity.eyeOffset(),
+                position.z(), entity.javaYaw(yaw), pitch, headYaw, onGround);
 
             PacketFactory.sendJavaRotateHead(wrapper.user(), entity);
         });
@@ -320,18 +301,9 @@ public final class EntityPackets {
                     wrapper.setPacketType(ClientboundPackets26_4.PLAYER_POSITION);
                     entityTracker.getClientPlayer().writePlayerPositionPacketToClient(wrapper, Relative.union(Relative.ROTATION, Relative.VELOCITY), true);
                 } else { // force move local entity
-                    wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
-                    wrapper.write(Types.VAR_INT, 1); // Stepped
-                    wrapper.write(Types.VAR_INT, 1); // 1 step
-                    wrapper.write(Types.DOUBLE, (double) entity.position().x()); // x
-                    wrapper.write(Types.DOUBLE, (double) entity.position().y() - entity.eyeOffset()); // y
-                    wrapper.write(Types.DOUBLE, (double) entity.position().z()); // z
-                    wrapper.write(Types.VAR_INT, INTERPOLATION_STEP_TICKS);
-                    wrapper.write(Types.BOOLEAN, false); // Start immediately
-                    wrapper.write(Types.FLOAT, entity.rotation().y()); // yaw
-                    wrapper.write(Types.FLOAT, entity.rotation().x()); // pitch
-                    wrapper.write(Types.FLOAT, entity.rotation().z()); // head yaw
-                    wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
+                    PacketFactory.writeJavaEntityPosition(wrapper, entity.javaId(), entity.position().x(),
+                        entity.position().y() - entity.eyeOffset(), entity.position().z(), entity.rotation().y(),
+                        entity.rotation().x(), entity.rotation().z(), entity.isOnGround());
                 }
                 return;
             }
@@ -360,18 +332,9 @@ public final class EntityPackets {
             }
             entity.setOnGround(onGround);
 
-            wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
-            wrapper.write(Types.VAR_INT, 1); // Stepped
-            wrapper.write(Types.VAR_INT, 1); // 1 step
-            wrapper.write(Types.DOUBLE, (double) entity.position().x()); // x
-            wrapper.write(Types.DOUBLE, (double) entity.position().y() - entity.eyeOffset()); // y
-            wrapper.write(Types.DOUBLE, (double) entity.position().z()); // z
-            wrapper.write(Types.VAR_INT, INTERPOLATION_STEP_TICKS);
-            wrapper.write(Types.BOOLEAN, false); // Start immediately
-            wrapper.write(Types.FLOAT, entity.javaYaw(entity.rotation().y())); // yaw
-            wrapper.write(Types.FLOAT, entity.rotation().x()); // pitch
-            wrapper.write(Types.FLOAT, entity.rotation().z()); // head yaw
-            wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
+            PacketFactory.writeJavaEntityPosition(wrapper, entity.javaId(), entity.position().x(),
+                entity.position().y() - entity.eyeOffset(), entity.position().z(), entity.javaYaw(entity.rotation().y()),
+                entity.rotation().x(), entity.rotation().z(), entity.isOnGround());
         });
         protocol.registerClientbound(ClientboundBedrockPackets.SET_ENTITY_MOTION, ClientboundPackets26_4.SET_ENTITY_MOTION, wrapper -> {
             final EntityTracker entityTracker = wrapper.user().get(EntityTracker.class);

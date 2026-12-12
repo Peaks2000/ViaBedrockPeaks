@@ -206,18 +206,8 @@ public final class OtherPlayerPackets {
                 player.restoreHealthAfterRespawn();
             }
 
-            wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
-            wrapper.write(Types.VAR_INT, 1); // Stepped
-            wrapper.write(Types.VAR_INT, 1); // 1 step
-            wrapper.write(Types.DOUBLE, (double) position.x()); // x
-            wrapper.write(Types.DOUBLE, (double) position.y() - entity.eyeOffset()); // y
-            wrapper.write(Types.DOUBLE, (double) position.z()); // z
-            wrapper.write(Types.VAR_INT, 3); // INTERPOLATION_STEP_TICKS
-            wrapper.write(Types.BOOLEAN, false); // Start immediately
-            wrapper.write(Types.FLOAT, rotation.y()); // yaw
-            wrapper.write(Types.FLOAT, rotation.x()); // pitch
-            wrapper.write(Types.FLOAT, entity.rotation().z()); // head yaw
-            wrapper.write(Types.BOOLEAN, entity.isOnGround()); // on ground
+            PacketFactory.writeJavaEntityPosition(wrapper, entity.javaId(), position.x(), position.y() - entity.eyeOffset(),
+                position.z(), rotation.y(), rotation.x(), rotation.z(), onGround);
 
             PacketFactory.sendJavaRotateHead(wrapper.user(), entity);
         });
