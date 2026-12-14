@@ -660,11 +660,11 @@ public final class JoinPackets {
         playerInfoUpdate.write(Types.VAR_INT, clientPlayer.javaGameMode().ordinal()); // game mode
         playerInfoUpdate.send(BedrockProtocol.class);
 
+        gameSession.setRainLevel(joinGameStorage.rainLevel());
         if (joinGameStorage.rainLevel() > 0F || joinGameStorage.lightningLevel() > 0F) {
+            final float precipitation = joinGameStorage.rainLevel() > 0F ? joinGameStorage.rainLevel() : joinGameStorage.lightningLevel();
             PacketFactory.sendJavaGameEvent(user, GameEventType.START_RAINING, 0F);
-            if (joinGameStorage.rainLevel() > 0F) {
-                PacketFactory.sendJavaGameEvent(user, GameEventType.RAIN_LEVEL_CHANGE, joinGameStorage.rainLevel());
-            }
+            PacketFactory.sendJavaGameEvent(user, GameEventType.RAIN_LEVEL_CHANGE, precipitation);
             if (joinGameStorage.lightningLevel() > 0F) {
                 PacketFactory.sendJavaGameEvent(user, GameEventType.THUNDER_LEVEL_CHANGE, joinGameStorage.lightningLevel());
             }

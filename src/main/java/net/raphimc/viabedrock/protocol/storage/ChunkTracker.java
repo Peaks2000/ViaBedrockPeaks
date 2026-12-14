@@ -625,8 +625,10 @@ public class ChunkTracker extends StoredObject {
             return;
         }
 
+        final BlockPlacementPredictionTracker predictions = this.user().get(BlockPlacementPredictionTracker.class);
+        final Set<BlockPosition> pendingBreaks = predictions.pendingBreaksInChunk(chunkX, chunkZ);
         final Map<BlockPosition, CustomBlockModel> blockModels = new HashMap<>();
-        final Chunk remappedChunk = this.remapChunk(chunk, blockModels);
+        final Chunk remappedChunk = this.remapChunk(chunk, blockModels, pendingBreaks);
         final ChunkLight light = this.computeChunkLight(chunkX, chunkZ);
 
         final PacketWrapper levelChunkWithLight = PacketWrapper.create(ClientboundPackets26_4.LEVEL_CHUNK_WITH_LIGHT, this.user());
@@ -635,6 +637,15 @@ public class ChunkTracker extends StoredObject {
         final long chunkKey = ChunkPosition.chunkKey(chunkX, chunkZ);
         this.customBlockDisplays.prepareChunk(chunkKey, blockModels);
         levelChunkWithLight.send(BedrockProtocol.class);
+        boolean confirmedBreak = false;
+        for (BlockPosition position : pendingBreaks) {
+            if (this.getBlockState(position) == this.bedrockAirId()) {
+                confirmedBreak |= predictions.confirm(position, true);
+            }
+        }
+        if (confirmedBreak) {
+            PacketFactory.flushJavaBlockChangedAck(this.user());
+        }
         this.customBlockDisplays.replaceChunk(chunkKey, blockModels);
         this.chunkLight.put(chunkKey, light);
         this.lightVersions.merge(chunkKey, 1L, Long::sum);
@@ -1033,7 +1044,8 @@ public class ChunkTracker extends StoredObject {
         return Integer.compare(first.subChunkY, second.subChunkY);
     }
 
-    private Chunk remapChunk(final BedrockChunk chunk, final Map<BlockPosition, CustomBlockModel> blockModels) {
+    private Chunk remapChunk(final BedrockChunk chunk, final Map<BlockPosition, CustomBlockModel> blockModels,
+                             final Set<BlockPosition> pendingBreaks) {
         final BlockStateRewriter blockStateRewriter = this.user().get(BlockStateRewriter.class);
         final int airId = this.bedrockAirId();
 
@@ -1237,6 +1249,36 @@ public class ChunkTracker extends StoredObject {
             }
         }
 
+        // A full chunk resend can otherwise restore a solid block while its break is still
+        // pending. Only change the outgoing Java snapshot, so the timeout can restore the host state.
+        for (BlockPosition position : pendingBreaks) {
+            if (this.getBlockState(position) == airId) {
+                continue;
+            }
+            final int sectionIndex = (position.y() - this.minY) >> 4;
+            if (sectionIndex < 0 || sectionIndex >= remappedSections.length) {
+                continue;
+            }
+            final ChunkSection section = remappedSections[sectionIndex];
+            final DataPalette palette = section.palette(PaletteType.BLOCKS);
+            final int x = position.x() & 15;
+            final int y = position.y() & 15;
+            final int z = position.z() & 15;
+            final int state = palette.idAt(x, y, z);
+            if (state == ProtocolConstants.JAVA_AIR_ID) {
+                continue;
+            }
+            palette.setIdAt(x, y, z, ProtocolConstants.JAVA_AIR_ID);
+            section.setNonAirBlocksCount(section.getNonAirBlocksCount() - 1);
+            if (BedrockProtocol.MAPPINGS.getJavaFluidBlockStates().contains(state)) {
+                section.setFluidCount(section.getFluidCount() - 1);
+            }
+            blockModels.remove(position);
+            remappedChunk.blockEntities().removeIf(entity ->
+                entity.sectionX() == x && entity.sectionZ() == z && entity.y() == position.y());
+        }
+
+        // Protocol heightmaps are relative to the bottom of the dimension. Empty columns encode 0.
         final IntSet motionBlockingBlockStates = BedrockProtocol.MAPPINGS.getJavaHeightMapBlockStates().get("motion_blocking");
         final int[] worldSurface = new int[16 * 16];
         final int[] motionBlocking = new int[16 * 16];
@@ -1269,10 +1311,10 @@ public class ChunkTracker extends StoredObject {
                 }
 
                 if (worldSurface[index] == Integer.MIN_VALUE) {
-                    worldSurface[index] = this.minY;
+                    worldSurface[index] = 0;
                 }
                 if (motionBlocking[index] == Integer.MIN_VALUE) {
-                    motionBlocking[index] = this.minY;
+                    motionBlocking[index] = 0;
                 }
             }
         }

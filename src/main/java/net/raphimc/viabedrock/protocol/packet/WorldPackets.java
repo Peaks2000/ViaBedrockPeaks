@@ -575,6 +575,15 @@ public final class WorldPackets {
                 handler(wrapper -> wrapper.user().get(ChunkTracker.class).setRadius(wrapper.get(Types.VAR_INT, 0)));
             }
         });
+        protocol.registerClientbound(ClientboundBedrockPackets.SYNC_WORLD_CLOCKS, ClientboundPackets26_4.SET_TIME, wrapper -> {
+            final WorldClockStorage.ClockState state = wrapper.user().get(WorldClockStorage.class).readUpdate(wrapper);
+            if (state == null) {
+                wrapper.cancel();
+                return;
+            }
+            PacketFactory.writeJavaTime(wrapper, state.time(), !state.paused()
+                && wrapper.user().get(GameRulesStorage.class).<Boolean>getGameRule("doDayLightCycle"));
+        });
         protocol.registerClientbound(ClientboundBedrockPackets.SET_TIME, ClientboundPackets26_4.SET_TIME, wrapper -> {
             final long bedrockTime = wrapper.read(BedrockTypes.VAR_INT); // time
             PacketFactory.writeJavaTime(wrapper, bedrockTime);

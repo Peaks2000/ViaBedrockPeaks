@@ -56,6 +56,7 @@ import net.raphimc.viabedrock.protocol.storage.BreakingTracker;
 import net.raphimc.viabedrock.protocol.storage.BlockPlacementPredictionTracker;
 import net.raphimc.viabedrock.protocol.storage.ChunkTracker;
 import net.raphimc.viabedrock.protocol.storage.EntityTracker;
+import net.raphimc.viabedrock.protocol.storage.GameSessionStorage;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
@@ -381,23 +382,19 @@ public final class WorldEffectPackets {
                     PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.GUARDIAN_ELDER_EFFECT, 1F);
                     wrapper.cancel();
                 }
-                case StartRaining -> {
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.START_RAINING, 0F);
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.RAIN_LEVEL_CHANGE, data / 65535F);
+                case StartRaining, StopRaining -> {
+                    final float rain = levelEvent == LevelEvent.StartRaining ? weatherStrength(data) : 0F;
+                    wrapper.user().get(GameSessionStorage.class).setRainLevel(rain);
+                    sendJavaRain(wrapper.user(), rain);
                     wrapper.cancel();
                 }
-                case StopRaining -> {
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.STOP_RAINING, 0F);
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.RAIN_LEVEL_CHANGE, 0F);
-                    wrapper.cancel();
-                }
-                case StartThunderstorm -> {
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.START_RAINING, 0F);
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.THUNDER_LEVEL_CHANGE, data / 65535F);
-                    wrapper.cancel();
-                }
-                case StopThunderstorm -> {
-                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.THUNDER_LEVEL_CHANGE, 0F);
+                case StartThunderstorm, StopThunderstorm -> {
+                    final float thunder = levelEvent == LevelEvent.StartThunderstorm ? weatherStrength(data) : 0F;
+                    if (wrapper.user().get(GameSessionStorage.class).getRainLevel() <= 0F) {
+                        // Bedrock can begin a storm with just the thunder event. Java needs precipitation too.
+                        sendJavaRain(wrapper.user(), thunder);
+                    }
+                    PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.THUNDER_LEVEL_CHANGE, thunder);
                     wrapper.cancel();
                 }
                 case GlobalPause -> {
@@ -750,6 +747,15 @@ public final class WorldEffectPackets {
             }
             wrapper.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaBlocks().get(BedrockProtocol.MAPPINGS.getJavaBlockStates().inverse().get(blockStateRewriter.javaId(blockState)).namespacedIdentifier())); // block
         });
+    }
+
+    private static void sendJavaRain(final UserConnection user, final float rain) {
+        PacketFactory.sendJavaGameEvent(user, rain > 0F ? GameEventType.START_RAINING : GameEventType.STOP_RAINING, 0F);
+        PacketFactory.sendJavaGameEvent(user, GameEventType.RAIN_LEVEL_CHANGE, rain);
+    }
+
+    private static float weatherStrength(final int data) {
+        return MathUtil.clamp(data / 65535F, 0F, 1F);
     }
 
     public static boolean advancesJavaTimeToDawn(final LevelEvent levelEvent) {

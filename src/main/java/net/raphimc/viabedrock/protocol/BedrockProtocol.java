@@ -86,6 +86,8 @@ public class BedrockProtocol extends StatelessTransitionProtocol<ClientboundBedr
             ClientboundBedrockPackets.INVENTORY_CONTENT,
             ClientboundBedrockPackets.INVENTORY_SLOT,
             ClientboundBedrockPackets.PLAYER_HOTBAR,
+            ClientboundBedrockPackets.SYNC_WORLD_CLOCKS,
+            ClientboundBedrockPackets.SET_TIME,
             ClientboundBedrockPackets.PLAYER_LIST
     );
 
@@ -177,6 +179,7 @@ public class BedrockProtocol extends StatelessTransitionProtocol<ClientboundBedr
         user.put(new BlobCache(user));
         user.put(new PacketSyncStorage(user));
         user.put(new PrePlayPacketQueue(user));
+        user.put(new WorldClockStorage());
         user.put(new ChannelStorage());
         user.put(new PlayerChatDuplicateTracker());
         user.put(new PlayerListStorage());

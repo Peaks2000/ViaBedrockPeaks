@@ -45,6 +45,7 @@ public class GameSessionStorage extends StoredObject {
     private int movementRewindHistorySize;
     private GameType levelGameType;
     private long levelTime;
+    private float rainLevel;
     private boolean hardcoreMode;
     private ChatRestrictionLevel chatRestrictionLevel;
     private boolean commandsEnabled;
@@ -131,6 +132,14 @@ public class GameSessionStorage extends StoredObject {
 
     public void setLevelTime(final long levelTime) {
         this.levelTime = levelTime;
+    }
+
+    public float getRainLevel() {
+        return this.rainLevel;
+    }
+
+    public void setRainLevel(final float rainLevel) {
+        this.rainLevel = rainLevel;
     }
 
     public boolean isHardcoreMode() {

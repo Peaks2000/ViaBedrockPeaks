@@ -177,6 +177,21 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         return matched;
     }
 
+    public Set<BlockPosition> pendingBreaksInChunk(final int chunkX, final int chunkZ) {
+        if (this.pendingPlacements.isEmpty()) {
+            return Set.of();
+        }
+        final Set<BlockPosition> positions = new LinkedHashSet<>();
+        for (PendingPlacement pending : this.pendingPlacements) {
+            final BlockPosition position = pending.expectedUpdatePosition;
+            if (!pending.resolved && pending.kind == PredictionKind.BREAKING
+                && position.x() >> 4 == chunkX && position.z() >> 4 == chunkZ) {
+                positions.add(position);
+            }
+        }
+        return positions;
+    }
+
     public boolean isPendingBreaking(final BlockPosition position) {
         for (PendingPlacement pending : this.pendingPlacements) {
             if (!pending.resolved && pending.kind == PredictionKind.BREAKING && pending.matches(position)) {

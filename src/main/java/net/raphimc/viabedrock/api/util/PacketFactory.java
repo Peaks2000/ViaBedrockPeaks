@@ -264,9 +264,12 @@ public final class PacketFactory {
 
     public static void writeJavaTime(final PacketWrapper wrapper, final long bedrockTime) {
         final long totalTicks = bedrockTime >= 0L ? bedrockTime : Math.floorMod(bedrockTime, 24000L);
-        final long gameTime = wrapper.user().get(GameSessionStorage.class).getLevelTime();
         final boolean daylightCycle = wrapper.user().get(GameRulesStorage.class).getGameRule("doDayLightCycle");
+        writeJavaTime(wrapper, totalTicks, daylightCycle);
+    }
 
+    public static void writeJavaTime(final PacketWrapper wrapper, final long totalTicks, final boolean daylightCycle) {
+        final long gameTime = wrapper.user().get(GameSessionStorage.class).getLevelTime();
         wrapper.write(Types.LONG, gameTime); // game time
         wrapper.write(Types.VAR_INT, 1); // clock update count
         wrapper.write(Types.VAR_INT, 0); // registry id (overworld clock)
