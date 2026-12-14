@@ -24,26 +24,30 @@ import java.util.TreeMap;
 public final class MovementPredictionTracker {
 
     private static final float CORRECTION_EPSILON = 0.0001F;
-    private static final int VERTICAL_MODE_EXIT_TICKS = 6;
+    private static final int CLIMB_EXIT_TICKS = 6;
 
     private final NavigableMap<Long, Snapshot> snapshots = new TreeMap<>();
 
     private long lastPositionSyncTick = -1;
     private long lastCorrectionTick = -1;
     private long lastTakeoffTick = -1;
-    private long lastContinuousVerticalTick = -1;
+    private long lastClimbingTick = -1;
 
     public void reset(final long tick) {
         this.snapshots.clear();
         this.lastPositionSyncTick = tick;
         this.lastCorrectionTick = -1;
         this.lastTakeoffTick = -1;
-        this.lastContinuousVerticalTick = -1;
+        this.lastClimbingTick = -1;
     }
 
     public boolean acceptsCorrection(final long tick, final long currentTick, final int rewindHistorySize) {
         return tick > this.lastPositionSyncTick && tick >= this.lastCorrectionTick
             && tick <= currentTick && tick >= currentTick - rewindHistorySize;
+    }
+
+    public void recordClimbing(final long tick) {
+        this.lastClimbingTick = Math.max(this.lastClimbingTick, tick);
     }
 
     public void recordTakeoff(final long tick) {
@@ -72,9 +76,6 @@ public final class MovementPredictionTracker {
         final var previous = this.snapshots.lowerEntry(tick);
         if (previous != null && previous.getValue().onGround() && !onGround && movement.y() > CORRECTION_EPSILON) {
             this.lastTakeoffTick = tick;
-        }
-        if (continuousVerticalMovement) {
-            this.lastContinuousVerticalTick = Math.max(this.lastContinuousVerticalTick, tick);
         }
         this.snapshots.put(tick, new Snapshot(
             position, movement, onGround, horizontalCollision, continuousVerticalMovement, false, false, motion
@@ -146,11 +147,11 @@ public final class MovementPredictionTracker {
             && correctedSnapshot.onGround() && correctedSnapshot.horizontalCollision() && !currentHorizontalCollision;
         final boolean preserveX = clearedBeforeTakeoff && stabilizeX;
         final boolean preserveZ = clearedBeforeTakeoff && stabilizeZ;
-        // A correction can still carry the host's ladder/liquid height in the first frames
-        // after Java has cleared it. Keep the newer Java height during that transition.
-        final boolean recentlyExitedVerticalMode = this.lastContinuousVerticalTick >= 0
-            && currentTick - this.lastContinuousVerticalTick <= VERTICAL_MODE_EXIT_TICKS;
-        final boolean stabilizeVertical = historical && (continuousVerticalMovement || recentlyExitedVerticalMode
+        // The host can still be ascending the ladder when Java has reached its top.
+        // Preserve the newer height briefly while the host is still moving upward.
+        final boolean recentlyExitedClimb = this.lastClimbingTick >= 0
+            && currentTick - this.lastClimbingTick <= CLIMB_EXIT_TICKS && authoritativeVelocity.y() > CORRECTION_EPSILON;
+        final boolean stabilizeVertical = historical && (continuousVerticalMovement || recentlyExitedClimb
             || (laterVerticalDescent && currentOnGround) || laterLanding
             || (laterNonAscendingPosition && verticalStabilizationInput) || newerTakeoff || newerGroundedStep);
 

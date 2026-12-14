@@ -328,6 +328,9 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     public void recordMovementPrediction(final Position3f movement) {
+        if (this.isOnClimbable() && movement.y() > 0F) {
+            this.movementPredictions.recordClimbing(this.age);
+        }
         this.movementPredictions.record(
             this.age, this.position, movement, this.onGround, this.horizontalCollision,
             this.hasContinuousVerticalMovement(),
