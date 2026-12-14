@@ -106,6 +106,14 @@ public final class MovementPredictionTracker {
         }
     }
 
+    public static boolean isBelowAuthoritativeGround(final Position3f current, final Position3f replayed,
+                                                      final Position3f authoritative) {
+        final float dx = replayed.x() - authoritative.x();
+        final float dz = replayed.z() - authoritative.z();
+        return dx * dx + dz * dz <= 1F
+            && (authoritative.y() - current.y() > 0.5F || replayed.y() < authoritative.y() - 0.05F);
+    }
+
     /**
      * Replays a correction by applying its delta at the referenced tick to later predictions.
      */

@@ -195,7 +195,23 @@ public final class ClientPlayerPackets {
 
                     final MovementPredictionTracker.Correction correction =
                         clientPlayer.replayMovementCorrection(tick, position, velocity, onGround);
-                    if (!correction.changesClientMovement(clientPlayer.position(), clientPlayer.isOnGround())) {
+                    final Position3f currentPosition = clientPlayer.position();
+                    final ChunkTracker chunks = wrapper.user().get(ChunkTracker.class);
+                    BlockPosition groundSupport = null;
+                    int groundState = ProtocolConstants.JAVA_AIR_ID;
+                    if (onGround && !clientPlayer.isOnGround() && !clientPlayer.hasContinuousVerticalMovement()
+                        && MovementPredictionTracker.isBelowAuthoritativeGround(currentPosition, correction.position(), position)) {
+                        final BlockPosition support = new BlockPosition(MathUtil.floor(correction.position().x()),
+                            MathUtil.floor(position.y() - clientPlayer.eyeOffset() - 0.01F), MathUtil.floor(correction.position().z()));
+                        final int supportState = chunks.getJavaBlockState(support);
+                        if (BedrockProtocol.MAPPINGS.getJavaHeightMapBlockStates().get("motion_blocking").contains(supportState)
+                            && !BedrockProtocol.MAPPINGS.getJavaFluidBlockStates().contains(supportState)
+                            && !wrapper.user().get(BlockPlacementPredictionTracker.class).isPendingBreaking(support)) {
+                            groundSupport = support;
+                            groundState = supportState;
+                        }
+                    }
+                    if (groundSupport == null && !correction.changesClientMovement(currentPosition, clientPlayer.isOnGround())) {
                         wrapper.cancel();
                         return;
                     }
@@ -208,18 +224,18 @@ public final class ClientPlayerPackets {
                     }
                     // Leave untouched axes relative so a correction on one axis does not
                     // rewind movement Java has already simulated on another axis.
-                    final Position3f currentPosition = clientPlayer.position();
-                    final Position3f correctedPosition = correction.position();
+                    final Position3f correctedPosition = groundSupport == null ? correction.position()
+                        : new Position3f(correction.position().x(), position.y(), correction.position().z());
                     if (correctedPosition.x() == currentPosition.x()) {
                         relatives.add(Relative.X);
                     }
-                    if (correction.preserveVertical() || correctedPosition.y() == currentPosition.y()) {
+                    if (groundSupport == null && (correction.preserveVertical() || correctedPosition.y() == currentPosition.y())) {
                         relatives.add(Relative.Y);
                     }
                     if (correctedPosition.z() == currentPosition.z()) {
                         relatives.add(Relative.Z);
                     }
-                    final boolean reconcileVerticalVelocity = tick == clientPlayer.age()
+                    final boolean reconcileVerticalVelocity = groundSupport != null || tick == clientPlayer.age()
                         && !clientPlayer.hasContinuousVerticalMovement()
                         && (correctedPosition.y() != currentPosition.y() || correction.onGround() != clientPlayer.isOnGround());
                     Position3f correctedVelocity = new Position3f(0F, reconcileVerticalVelocity ? velocity.y() : 0F, 0F);
@@ -234,8 +250,13 @@ public final class ClientPlayerPackets {
                         correctedVelocity = new Position3f(correction.stopX() ? 0F : velocity.x(), velocity.y(),
                             correction.stopZ() ? 0F : velocity.z());
                     }
+                    if (groundSupport != null) {
+                        // Restoring only the historical delta can leave Java under the floor and
+                        // still falling. Resend the support before seating the player above it.
+                        PacketFactory.sendJavaBlockUpdate(wrapper.user(), groundSupport, groundState);
+                    }
                     clientPlayer.setPosition(correctedPosition);
-                    clientPlayer.setOnGround(correction.onGround());
+                    clientPlayer.setOnGround(groundSupport != null || correction.onGround());
                     clientPlayer.writeMovementCorrectionPacketToClient(wrapper, relatives, correctedVelocity);
                 }
                 case Vehicle -> {
