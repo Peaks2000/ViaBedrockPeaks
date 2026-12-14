@@ -226,10 +226,10 @@ public final class ClientPlayerPackets {
                     if (reconcileVerticalVelocity) {
                         relatives.remove(Relative.DELTA_Y);
                     }
-                    if (clientPlayer.takeExternalMotionCorrection(tick) && !onGround && !clientPlayer.isOnGround()
-                        && !clientPlayer.hasContinuousVerticalMovement() && !clientPlayer.horizontalCollision()) {
-                        // The impulse may have reached Java a frame later. After correcting its
-                        // position, align the knockback velocity once to avoid another correction.
+                    if (!onGround && !clientPlayer.hasContinuousVerticalMovement() && !clientPlayer.horizontalCollision()
+                        && clientPlayer.takeExternalMotionCorrection(tick)) {
+                        // The host is already airborne, even when the latest Java input still
+                        // reports ground contact because the impulse arrived between ticks.
                         relatives.removeAll(Relative.VELOCITY);
                         correctedVelocity = new Position3f(correction.stopX() ? 0F : velocity.x(), velocity.y(),
                             correction.stopZ() ? 0F : velocity.z());
