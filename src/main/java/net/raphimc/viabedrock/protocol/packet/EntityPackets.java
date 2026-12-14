@@ -341,7 +341,7 @@ public final class EntityPackets {
 
             final long entityRuntimeId = wrapper.read(BedrockTypes.UNSIGNED_VAR_LONG); // entity runtime id
             final Position3f motion = wrapper.read(BedrockTypes.POSITION_3F); // motion
-            wrapper.read(BedrockTypes.UNSIGNED_VAR_LONG); // tick
+            final long tick = wrapper.read(BedrockTypes.UNSIGNED_VAR_LONG); // tick
 
             final Entity entity = entityTracker.getEntityByRid(entityRuntimeId);
             if (entity == null) {
@@ -349,6 +349,10 @@ public final class EntityPackets {
                 return;
             }
 
+            if (entity instanceof ClientPlayerEntity clientPlayer
+                && (motion.x() != 0F || motion.y() != 0F || motion.z() != 0F)) {
+                clientPlayer.noteExternalMotion(tick);
+            }
             wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
             wrapper.write(Types.LOW_PRECISION_VECTOR, new Vector3d(motion.x(), motion.y(), motion.z())); // velocity
         });

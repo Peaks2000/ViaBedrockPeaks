@@ -222,12 +222,21 @@ public final class ClientPlayerPackets {
                     final boolean reconcileVerticalVelocity = tick == clientPlayer.age()
                         && !clientPlayer.hasContinuousVerticalMovement()
                         && (correctedPosition.y() != currentPosition.y() || correction.onGround() != clientPlayer.isOnGround());
+                    Position3f correctedVelocity = new Position3f(0F, reconcileVerticalVelocity ? velocity.y() : 0F, 0F);
                     if (reconcileVerticalVelocity) {
                         relatives.remove(Relative.DELTA_Y);
                     }
+                    if (clientPlayer.takeExternalMotionCorrection(tick) && !onGround && !clientPlayer.isOnGround()
+                        && !clientPlayer.hasContinuousVerticalMovement() && !clientPlayer.horizontalCollision()) {
+                        // The impulse may have reached Java a frame later. After correcting its
+                        // position, align the knockback velocity once to avoid another correction.
+                        relatives.removeAll(Relative.VELOCITY);
+                        correctedVelocity = new Position3f(correction.stopX() ? 0F : velocity.x(), velocity.y(),
+                            correction.stopZ() ? 0F : velocity.z());
+                    }
                     clientPlayer.setPosition(correctedPosition);
                     clientPlayer.setOnGround(correction.onGround());
-                    clientPlayer.writeMovementCorrectionPacketToClient(wrapper, relatives, reconcileVerticalVelocity ? velocity.y() : 0F);
+                    clientPlayer.writeMovementCorrectionPacketToClient(wrapper, relatives, correctedVelocity);
                 }
                 case Vehicle -> {
                     final Entity vehicle = clientPlayer.clientPredictedVehicle();

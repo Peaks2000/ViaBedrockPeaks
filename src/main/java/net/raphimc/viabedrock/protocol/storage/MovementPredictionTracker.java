@@ -25,6 +25,7 @@ public final class MovementPredictionTracker {
 
     private static final float CORRECTION_EPSILON = 0.0001F;
     private static final int CLIMB_EXIT_TICKS = 6;
+    private static final int EXTERNAL_MOTION_RECONCILE_TICKS = 8;
 
     private final NavigableMap<Long, Snapshot> snapshots = new TreeMap<>();
 
@@ -32,6 +33,7 @@ public final class MovementPredictionTracker {
     private long lastCorrectionTick = -1;
     private long lastTakeoffTick = -1;
     private long lastClimbingTick = -1;
+    private long pendingExternalMotionTick = -1;
 
     public void reset(final long tick) {
         this.snapshots.clear();
@@ -39,11 +41,27 @@ public final class MovementPredictionTracker {
         this.lastCorrectionTick = -1;
         this.lastTakeoffTick = -1;
         this.lastClimbingTick = -1;
+        this.pendingExternalMotionTick = -1;
     }
 
     public boolean acceptsCorrection(final long tick, final long currentTick, final int rewindHistorySize) {
         return tick > this.lastPositionSyncTick && tick >= this.lastCorrectionTick
             && tick <= currentTick && tick >= currentTick - rewindHistorySize;
+    }
+
+    public void noteExternalMotion(final long serverTick, final long currentTick) {
+        if (serverTick > 0L && serverTick <= currentTick && currentTick - serverTick <= EXTERNAL_MOTION_RECONCILE_TICKS) {
+            this.pendingExternalMotionTick = Math.max(this.pendingExternalMotionTick, serverTick);
+        }
+    }
+
+    public boolean takeExternalMotionCorrection(final long correctionTick, final long currentTick) {
+        if (this.pendingExternalMotionTick < 0L || correctionTick <= this.pendingExternalMotionTick
+            || currentTick - this.pendingExternalMotionTick > EXTERNAL_MOTION_RECONCILE_TICKS) {
+            return false;
+        }
+        this.pendingExternalMotionTick = -1L;
+        return true;
     }
 
     public void recordClimbing(final long tick) {
