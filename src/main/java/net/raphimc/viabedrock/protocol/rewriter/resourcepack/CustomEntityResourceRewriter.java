@@ -125,10 +125,16 @@ public class CustomEntityResourceRewriter extends ItemModelResourceRewriter {
                 }
             }
         }
+        final var data = entityDefinition.entityData();
+        final var pairs = EntityModelPairs.selector(data.getGeometries(), data.getTextures(), data.getControllers().stream()
+                .map(controller -> resourcePackStorage.getRenderControllers().get(controller.identifier())).toList());
         for (Map.Entry<String, String> modelEntry : entityDefinition.entityData().getGeometries().entrySet()) {
             final BedrockGeometryModel bedrockGeometry = resourcePackStorage.getModels().entityModels().get(modelEntry.getValue());
             if (bedrockGeometry != null) {
                 for (Map.Entry<String, String> textureEntry : entityDefinition.entityData().getTextures().entrySet()) {
+                    if (!pairs.test(modelEntry.getKey(), textureEntry.getKey())) {
+                        continue;
+                    }
                     final String modelKey = modelEntry.getKey() + "_" + textureEntry.getKey();
                     final JavaItemModel itemModelData = bedrockGeometry.toJavaItemModel("viabedrock:" + this.getJavaTexturePath(textureEntry.getValue()), RotationType.POST_1_21_11);
                     javaContent.putModel(modelKey, itemModelData.compile());

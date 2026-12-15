@@ -29,6 +29,7 @@ import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.util.Key;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
+import net.raphimc.viabedrock.api.model.entity.CustomEntity;
 import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.api.model.entity.LivingEntity;
 import net.raphimc.viabedrock.api.model.entity.properties.EntityProperty;
@@ -340,7 +341,8 @@ public final class EntityMetadataRewriter {
                     }
                     case CAT -> addCatVariant(entity, variant, javaEntityData);
                     default -> {
-                        if (variant != 0) { // For some reason bedrock seems to send variant 0 for many entities that don't have variants
+                        // CustomEntity exposes VARIANT to the render controller as query.variant.
+                        if (variant != 0 && !(entity instanceof CustomEntity)) {
                             ViaBedrock.getPlatform().getLogger().warning("Received non-zero VARIANT " + variant + " for unsupported entity " + entity.type());
                         }
                     }

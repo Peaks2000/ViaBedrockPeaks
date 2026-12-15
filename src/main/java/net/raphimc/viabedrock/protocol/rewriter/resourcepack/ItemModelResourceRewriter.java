@@ -53,6 +53,19 @@ public abstract class ItemModelResourceRewriter implements ResourcePackRewriter.
         }
 
         protected void putModel(final String name, final JsonObject json) {
+            // Java also bakes a particle sprite for custom item models. CubeConverter
+            // supplies the face textures but does not declare this slot.
+            if (json.has("textures")) {
+                final JsonObject textures = json.getAsJsonObject("textures");
+                if (!textures.has("particle")) {
+                    for (final var entry : textures.entrySet()) {
+                        if (entry.getValue().isJsonPrimitive() && !entry.getValue().getAsString().startsWith("#")) {
+                            textures.addProperty("particle", entry.getValue().getAsString());
+                            break;
+                        }
+                    }
+                }
+            }
             final String modelPath = this.itemPath + '/' + StringUtil.makeIdentifierValueSafe(name);
             this.modelDefinitions.put(name, modelPath);
             this.putJson("assets/viabedrock/models/" + modelPath + ".json", json);
