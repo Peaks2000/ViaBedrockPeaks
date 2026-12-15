@@ -217,6 +217,15 @@ public final class ClientPlayerPackets {
                         wrapper.cancel();
                         return;
                     }
+                    final boolean externalMotion = groundSupport == null && !onGround && !clientPlayer.hasContinuousVerticalMovement()
+                        && !clientPlayer.horizontalCollision() && clientPlayer.takeExternalMotionCorrection(tick);
+                    if (groundSupport == null && !externalMotion && !clientPlayer.horizontalCollision()
+                        && correction.isMinorHorizontalAdjustment(currentPosition, clientPlayer.isOnGround())) {
+                        final Position3f offset = correction.position().subtract(currentPosition);
+                        clientPlayer.setPosition(new Position3f(correction.position().x(), currentPosition.y(), correction.position().z()));
+                        clientPlayer.writeHorizontalAdjustmentToClient(wrapper, offset);
+                        return;
+                    }
                     final Set<Relative> relatives = EnumSet.copyOf(Relative.union(Relative.ROTATION, Relative.VELOCITY));
                     if (correction.stopX()) {
                         relatives.remove(Relative.DELTA_X);
@@ -244,8 +253,7 @@ public final class ClientPlayerPackets {
                     if (reconcileVerticalVelocity) {
                         relatives.remove(Relative.DELTA_Y);
                     }
-                    if (groundSupport == null && !onGround && !clientPlayer.hasContinuousVerticalMovement() && !clientPlayer.horizontalCollision()
-                        && clientPlayer.takeExternalMotionCorrection(tick)) {
+                    if (externalMotion) {
                         // The host is already airborne, even when the latest Java input still
                         // reports ground contact because the impulse arrived between ticks.
                         relatives.removeAll(Relative.VELOCITY);

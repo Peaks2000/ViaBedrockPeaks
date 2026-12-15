@@ -261,6 +261,20 @@ public final class MovementPredictionTracker {
     public record Correction(Position3f position, boolean onGround, boolean replayed, boolean stopX, boolean stopZ,
                              boolean preserveVertical) {
 
+        /**
+         * A sub-pixel horizontal adjustment can arrive between simulation and rendering.
+         * Send its offset rather than teleporting the client to the previous tick's coordinates.
+         */
+        public boolean isMinorHorizontalAdjustment(final Position3f current, final boolean grounded) {
+            if (!this.replayed || this.stopX || this.stopZ || this.onGround != grounded
+                || Math.abs(this.position.y() - current.y()) > CORRECTION_EPSILON) {
+                return false;
+            }
+            final float dx = this.position.x() - current.x();
+            final float dz = this.position.z() - current.z();
+            return dx * dx + dz * dz <= 1F / 256F; // One sixteenth of a block.
+        }
+
         public boolean changesClientMovement(final Position3f currentPosition, final boolean currentOnGround) {
             return this.stopX || this.stopZ || this.onGround != currentOnGround
                 || this.position.distanceTo(currentPosition) > CORRECTION_EPSILON;

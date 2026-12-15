@@ -201,12 +201,16 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public void writePlayerPositionPacketToClient(final PacketWrapper wrapper, final Set<Relative> relatives, final boolean fakeTeleport) {
         this.movementPredictions.reset(this.age);
-        this.writePositionPacketToClient(wrapper, relatives, fakeTeleport, Position3f.ZERO);
+        this.writePositionPacketToClient(wrapper, relatives, fakeTeleport, Position3f.ZERO, Position3f.ZERO);
     }
 
     public void writeMovementCorrectionPacketToClient(final PacketWrapper wrapper, final Set<Relative> relatives,
                                                       final Position3f velocity) {
-        this.writePositionPacketToClient(wrapper, relatives, true, velocity);
+        this.writePositionPacketToClient(wrapper, relatives, true, velocity, Position3f.ZERO);
+    }
+
+    public void writeHorizontalAdjustmentToClient(final PacketWrapper wrapper, final Position3f offset) {
+        this.writePositionPacketToClient(wrapper, EnumSet.range(Relative.X, Relative.DELTA_Z), true, Position3f.ZERO, offset);
     }
 
     public void noteExternalMotion(final long serverTick) {
@@ -218,13 +222,13 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     private void writePositionPacketToClient(final PacketWrapper wrapper, final Set<Relative> relatives,
-                                              final boolean fakeTeleport, final Position3f velocity) {
+                                              final boolean fakeTeleport, final Position3f velocity, final Position3f offset) {
         this.pendingTeleportId = this.teleportId.getAndIncrement();
 
         wrapper.write(Types.VAR_INT, this.pendingTeleportId * (fakeTeleport ? -1 : 1)); // teleport id
-        wrapper.write(Types.DOUBLE, relatives.contains(Relative.X) ? 0D : (double) this.position.x()); // x
+        wrapper.write(Types.DOUBLE, relatives.contains(Relative.X) ? (double) offset.x() : (double) this.position.x()); // x
         wrapper.write(Types.DOUBLE, relatives.contains(Relative.Y) ? 0D : (double) (this.position.y() - this.eyeOffset())); // y
-        wrapper.write(Types.DOUBLE, relatives.contains(Relative.Z) ? 0D : (double) this.position.z()); // z
+        wrapper.write(Types.DOUBLE, relatives.contains(Relative.Z) ? (double) offset.z() : (double) this.position.z()); // z
         wrapper.write(Types.DOUBLE, (double) velocity.x()); // velocity x
         wrapper.write(Types.DOUBLE, (double) velocity.y()); // velocity y
         wrapper.write(Types.DOUBLE, (double) velocity.z()); // velocity z
