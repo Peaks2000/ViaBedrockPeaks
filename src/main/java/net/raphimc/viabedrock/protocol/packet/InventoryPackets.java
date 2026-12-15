@@ -928,6 +928,18 @@ public final class InventoryPackets {
                         return;
                     }
 
+                    final UserConnection user = wrapper.user();
+                    if (user.get(InventoryRequestTracker.class).deferClose(() -> {
+                        // A server-initiated close or a replacement menu invalidates this request.
+                        if (inventoryTracker.getCurrentContainer() == container) {
+                            inventoryTracker.markPendingClose(container);
+                            PacketFactory.sendBedrockContainerClose(user, container.containerId(), ContainerType.NONE);
+                        }
+                    })) {
+                        wrapper.cancel();
+                        return;
+                    }
+
                     if (container.javaContainerId() != container.containerId()) {
                         wrapper.set(Types.BYTE, 0, container.containerId());
                     }

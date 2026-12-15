@@ -99,6 +99,15 @@ public final class InventoryRequestTracker extends StoredObject {
         }
     }
 
+    /** A close may follow requests already on the wire, but must not overtake unsent clicks. */
+    public boolean deferClose(final Runnable close) {
+        if (this.queuedRequests.isEmpty()) {
+            return false;
+        }
+        this.queuedRequests.addLast(new QueuedRequest(close, null));
+        return true;
+    }
+
     public boolean nextIsPickupIn(final Container menu) {
         return menu != null && !this.queuedRequests.isEmpty() && this.queuedRequests.getFirst().pickupMenu() == menu;
     }
