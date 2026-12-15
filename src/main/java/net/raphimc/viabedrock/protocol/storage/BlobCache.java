@@ -41,12 +41,18 @@ public class BlobCache extends StoredObject {
 
     private static final XXHash64 XXHASH64 = XXHashFactory.fastestInstance().hash64();
 
+    private final BlobCacheProvider provider;
     private final Long2ObjectMap<CompletableFuture<byte[]>> pending = new Long2ObjectOpenHashMap<>();
     private final LongList missing = new LongArrayList();
     private final LongList acked = new LongArrayList();
 
     public BlobCache(final UserConnection user) {
+        this(user, Via.getManager().getProviders().get(BlobCacheProvider.class));
+    }
+
+    BlobCache(final UserConnection user, final BlobCacheProvider provider) {
         super(user);
+        this.provider = provider;
     }
 
     public void tick() {
@@ -68,8 +74,9 @@ public class BlobCache extends StoredObject {
         }
         clientCacheBlobStatus.sendToServer(BedrockProtocol.class);
 
-        this.missing.removeAll(missingSubSet);
-        this.acked.removeAll(ackedSubSet);
+        // Drop only the transmitted prefix, even if later batches contain the same hash.
+        missingSubSet.clear();
+        ackedSubSet.clear();
     }
 
     public void addBlob(final long hash, final byte[] blob) {
@@ -82,14 +89,14 @@ public class BlobCache extends StoredObject {
             throw new IllegalStateException("Received blob with unexpected hash: " + hash + " != " + expectedHash + " (" + ByteBufUtil.hexDump(blob) + ")");
         }
 
-        Via.getManager().getProviders().get(BlobCacheProvider.class).addBlob(hash, blob);
+        this.provider.addBlob(hash, blob);
         this.acked.add(hash);
         this.pending.remove(hash).complete(blob);
     }
 
     public boolean hasBlob(final long... hashes) {
         for (long hash : hashes) {
-            if (!Via.getManager().getProviders().get(BlobCacheProvider.class).hasBlob(hash)) {
+            if (!this.provider.hasBlob(hash)) {
                 return false;
             }
         }
@@ -110,6 +117,28 @@ public class BlobCache extends StoredObject {
     }
 
     public CompletableFuture<byte[]> getBlob(final boolean acknowledge, final long... hashes) {
+        // Sub-chunk packets reference one blob. Share a single pending response, but
+        // give each reader its own bytes just as the multi-blob path does.
+        if (hashes.length == 1) {
+            final long hash = hashes[0];
+            if (this.provider.hasBlob(hash)) {
+                if (acknowledge) {
+                    this.acked.add(hash);
+                }
+                return CompletableFuture.completedFuture(this.provider.getBlob(hash).clone());
+            }
+
+            CompletableFuture<byte[]> response = this.pending.get(hash);
+            if (response == null) {
+                response = new CompletableFuture<>();
+                this.pending.put(hash, response);
+                if (acknowledge) {
+                    this.missing.add(hash);
+                }
+            }
+            return response.thenApply(byte[]::clone);
+        }
+
         if (acknowledge) {
             for (long hash : hashes) {
                 if (this.hasBlob(hash)) {
@@ -124,7 +153,7 @@ public class BlobCache extends StoredObject {
             final ByteArrayOutputStream output = new ByteArrayOutputStream();
             try {
                 for (long hash : hashes) {
-                    output.write(Via.getManager().getProviders().get(BlobCacheProvider.class).getBlob(hash));
+                    output.write(this.provider.getBlob(hash));
                 }
             } catch (final IOException ignored) {
             }
