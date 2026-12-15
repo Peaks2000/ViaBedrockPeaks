@@ -189,7 +189,13 @@ public class ChunkTracker extends StoredObject {
         this.lightDirtyChunks.remove(chunkKey);
         this.lightVersions.remove(chunkKey);
         this.invalidateNearbyLight(chunkPos.chunkX(), chunkPos.chunkZ());
-        this.subChunkRequests.removeIf(position -> position.chunkX == chunkPos.chunkX() && position.chunkZ == chunkPos.chunkZ());
+        this.subChunkRequests.removeIf(position -> {
+            if (position.chunkX != chunkPos.chunkX() || position.chunkZ != chunkPos.chunkZ()) {
+                return false;
+            }
+            this.queuedSubChunkRequests.remove(position);
+            return true;
+        });
         this.pendingSubChunks.removeIf(position -> position.chunkX == chunkPos.chunkX() && position.chunkZ == chunkPos.chunkZ());
         this.refreshSubChunks.removeIf(position -> position.chunkX == chunkPos.chunkX() && position.chunkZ == chunkPos.chunkZ());
         this.user().get(EntityTracker.class).removeItemFrame(chunkPos);
