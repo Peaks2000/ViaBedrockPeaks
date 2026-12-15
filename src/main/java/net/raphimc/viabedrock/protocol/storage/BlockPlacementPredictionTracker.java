@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 public final class BlockPlacementPredictionTracker implements StorableObject {
 
     public static final AttributeKey<Boolean> HELD_MINING_SWING = AttributeKey.valueOf("viafabricplus:held_mining_swing");
+    public static final AttributeKey<Integer> DEFERRED_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:deferred_break_sequence");
     public static final AttributeKey<Integer> INSTANT_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:instant_break_sequence");
     public static final AttributeKey<Integer> UNCHANGED_USE_SEQUENCE = AttributeKey.valueOf("viafabricplus:unchanged_use_sequence");
     public static final long DEFAULT_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(2L);
@@ -146,6 +147,17 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
      */
     public void trackBreaking(final int sequence, final BlockPosition position, final long nowNanos) {
         this.track(sequence, position, position, 0, nowNanos, PredictionKind.BREAKING);
+    }
+
+    /** Only a client that removed the block locally needs an air prediction and rollback. */
+    public boolean trackPredictedBreak(final int sequence, final BlockPosition position, final Integer deferredSequence) {
+        if (deferredSequence != null && deferredSequence == sequence) {
+            return false;
+        }
+        if (sequence > 0) {
+            this.trackBreaking(sequence, position, System.nanoTime());
+        }
+        return true;
     }
 
     /** Supplies the clicked state when Java builds on a placement the server has not confirmed yet. */

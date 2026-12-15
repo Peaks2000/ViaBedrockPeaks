@@ -432,8 +432,9 @@ public final class ClientPlayerPackets {
                     final BlockPlacementPredictionTracker predictions = wrapper.user().get(BlockPlacementPredictionTracker.class);
                     final Integer instantSequence = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.INSTANT_BREAK_SEQUENCE).getAndSet(null);
                     if (sequence > 0 && instantSequence != null && instantSequence == sequence) {
-                        // Java already broke this block and will not send STOP for it.
-                        predictions.trackBreaking(sequence, position, System.nanoTime());
+                        // Instant mining has no STOP packet, including host-confirmed Fabric breaks.
+                        predictions.trackPredictedBreak(sequence, position,
+                            wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.DEFERRED_BREAK_SEQUENCE).getAndSet(null));
                         clientPlayer.setBlockBreakingInfo(null);
                     } else if (clientPlayer.javaGameMode() == GameMode.CREATIVE) {
                         predictions.rememberInstantBreakSound(position, System.nanoTime());
@@ -458,13 +459,9 @@ public final class ClientPlayerPackets {
                     clientPlayer.cancelNextSwingPacket();
                     clientPlayer.setBlockBreakingInfo(null);
 
-                    if (sequence > 0) {
-                        // Keep Java's predicted air until Bedrock confirms this exact block update.
-                        // Acknowledging first can make Java briefly restore the old block state.
-                        wrapper.user().get(BlockPlacementPredictionTracker.class).trackBreaking(
-                            sequence, position, System.nanoTime()
-                        );
-                    }
+                    final boolean predictedAir = wrapper.user().get(BlockPlacementPredictionTracker.class).trackPredictedBreak(
+                        sequence, position, wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.DEFERRED_BREAK_SEQUENCE).getAndSet(null)
+                    );
 
                     if (!gameSession.isBlockBreakingServerAuthoritative()) {
                         clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.StopDestroyBlock));
@@ -477,8 +474,9 @@ public final class ClientPlayerPackets {
                         // Aborting it in the same input frame can cancel the host's break.
                     }
 
-                    // Preserve the server's last block state for rollback if it rejects the break.
-                    PacketFactory.sendJavaBlockUpdate(wrapper.user(), position, ProtocolConstants.JAVA_AIR_ID);
+                    if (predictedAir) {
+                        PacketFactory.sendJavaBlockUpdate(wrapper.user(), position, ProtocolConstants.JAVA_AIR_ID);
+                    }
                 }
                 case CHANGE_DESTROY_DIRECTION -> {
                     clientPlayer.setBlockBreakingInfo(new ClientPlayerEntity.BlockBreakingInfo(position, direction));
