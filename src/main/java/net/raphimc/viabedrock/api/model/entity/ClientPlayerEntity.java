@@ -84,6 +84,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private boolean horizontalCollision;
     private boolean sneaking;
     private boolean sprinting;
+    private boolean consuming;
     private boolean gliding;
 
     // Riding
@@ -611,6 +612,13 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public void setSneaking(final boolean sneaking) {
         this.sneaking = sneaking;
+    }
+
+    public void setConsuming(final boolean consuming) {
+        if (consuming && !this.consuming) {
+            this.addAuthInputData(PlayerAuthInputData.StartUsingItem);
+        }
+        this.consuming = consuming;
     }
 
     public boolean isSprinting() {

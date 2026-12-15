@@ -441,7 +441,11 @@ public final class ClientPlayerPackets {
                     } else {
                         clientPlayer.setBlockBreakingInfo(new ClientPlayerEntity.BlockBreakingInfo(position, direction));
                     }
-                    clientPlayer.sendSwingPacketToServer(ActorSwingSource.Mine);
+                    // Moving the crosshair between blocks queues ABORT and START in one tick.
+                    // Keep both block actions without replaying the initial hand sound.
+                    if (clientPlayer.authInputBlockActions().stream().noneMatch(actionData -> actionData.action() == PlayerActionType.AbortDestroyBlock)) {
+                        clientPlayer.sendSwingPacketToServer(ActorSwingSource.Mine);
+                    }
                     clientPlayer.cancelNextSwingPacket();
 
                     clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.StartDestroyBlock, position, direction.ordinal()));
@@ -687,7 +691,10 @@ public final class ClientPlayerPackets {
                 positionDelta.y()
             ));
             if (clientPlayer.inputFlags().contains(InputFlag.SPRINT)) {
-                clientPlayer.addAuthInputData(PlayerAuthInputData.SprintDown, PlayerAuthInputData.Sprinting);
+                clientPlayer.addAuthInputData(PlayerAuthInputData.SprintDown);
+            }
+            if (clientPlayer.isSprinting()) {
+                clientPlayer.addAuthInputData(PlayerAuthInputData.Sprinting);
             }
             if (clientPlayer.inputFlags().contains(InputFlag.JUMP) && !prevInputFlags.contains(InputFlag.JUMP)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.JumpPressedRaw);
@@ -763,7 +770,10 @@ public final class ClientPlayerPackets {
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().x()); // pitch
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().y()); // yaw
             wrapper.write(BedrockTypes.POSITION_3F, vehicle != null ? vehicle.position() : clientPlayer.position()); // position
-            wrapper.write(BedrockTypes.POSITION_2F, MathUtil.calculateMovementDirections(clientPlayer.authInputData(), clientPlayer.isSneaking())); // move vector
+            final Position2f movement = MathUtil.calculateMovementDirections(clientPlayer.authInputData(), clientPlayer.isSneaking());
+            final float useSpeed = fluid != null ? fluid.useSpeed() : 1F;
+            clientPlayer.setConsuming(useSpeed < 1F);
+            wrapper.write(BedrockTypes.POSITION_2F, new Position2f(movement.x() * useSpeed, movement.y() * useSpeed)); // move vector
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().z()); // head yaw
             wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, clientPlayer.authInputData().size()); // input flags count
             for (PlayerAuthInputData inputData : clientPlayer.authInputData()) {
@@ -852,7 +862,8 @@ public final class ClientPlayerPackets {
             final SwingHandling swingHandling = swingHandling(
                 blockBreakingInfo != null,
                 predictionTracker != null && predictionTracker.hasPendingBreaking(),
-                gameSession.isBlockBreakingServerAuthoritative()
+                gameSession.isBlockBreakingServerAuthoritative(),
+                Boolean.TRUE.equals(wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.HELD_MINING_SWING).get())
             );
             if (swingHandling.forwardAnimation()) {
                 PlayerActionPacketFactory.writeSwing(wrapper, clientPlayer.runtimeId(), ActorSwingSource.Attack);
@@ -891,7 +902,12 @@ public final class ClientPlayerPackets {
     public static SwingHandling swingHandling(final boolean blockBreaking,
                                                final boolean pendingBreaking,
                                                final boolean serverAuthoritativeBreaking) {
-        return blockBreaking || pendingBreaking
+        return swingHandling(blockBreaking, pendingBreaking, serverAuthoritativeBreaking, false);
+    }
+
+    public static SwingHandling swingHandling(final boolean blockBreaking, final boolean pendingBreaking,
+                                               final boolean serverAuthoritativeBreaking, final boolean heldMiningSwing) {
+        return blockBreaking || pendingBreaking || heldMiningSwing
             ? new SwingHandling(false, blockBreaking && !serverAuthoritativeBreaking, false)
             : new SwingHandling(true, false, true);
     }
