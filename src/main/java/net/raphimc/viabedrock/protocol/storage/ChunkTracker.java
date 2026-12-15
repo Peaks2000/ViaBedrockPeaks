@@ -773,9 +773,8 @@ public class ChunkTracker extends StoredObject {
     }
 
     private ChunkLight computeChunkLight(final int chunkX, final int chunkZ) {
-        final int[][][] regionStates = new int[9][][];
-        regionStates[4] = this.snapshotChunkStates(this.chunks.get(ChunkPosition.chunkKey(chunkX, chunkZ)));
-        return LightEngine.computeCenterLight(regionStates, this.worldHeight >> 4, this.skyLight,
+        final int[][] states = this.snapshotChunkStates(this.chunks.get(ChunkPosition.chunkKey(chunkX, chunkZ)));
+        return LightEngine.computeIsolatedLight(states, this.worldHeight >> 4, this.skyLight,
             BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity());
     }
 

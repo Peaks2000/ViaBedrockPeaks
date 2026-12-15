@@ -33,13 +33,20 @@ public final class LightEngine {
 
     public static final int LIGHT_LENGTH = 2048;
 
-    private static final int REGION_SIZE = 48; // 3x3 chunks
-    private static final int REGION_SIZE_SQUARED = REGION_SIZE * REGION_SIZE;
+    private static final LightEngine REGION = new LightEngine(3);
+    private static final LightEngine SINGLE = new LightEngine(1);
     private static final int MAX_HEIGHT = 1 << 12;
     private static final int[][] DIRECTIONS = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
     private static final int DOWN = 2; // Index of the {0, -1, 0} direction in DIRECTIONS
 
-    private LightEngine() {
+    private final int chunksAcross;
+    private final int width;
+    private final int layerSize;
+
+    private LightEngine(final int chunksAcross) {
+        this.chunksAcross = chunksAcross;
+        this.width = chunksAcross * 16;
+        this.layerSize = this.width * this.width;
     }
 
     /** Encodes per-state Bedrock lighting alongside the nonnegative Java state IDs. */
@@ -71,78 +78,84 @@ public final class LightEngine {
      * @return The light data of all loaded chunks of the region; {@code null} for unloaded chunks
      */
     public static ChunkLight[] computeRegionLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight, final byte[] emissionTable, final byte[] opacityTable) {
-        return computeRegionLight(regionStates, sectionCount, skyLight, emissionTable, opacityTable, false);
+        return REGION.compute(regionStates, sectionCount, skyLight, emissionTable, opacityTable, false);
     }
 
     /** Propagate across all neighbors, but pack only the chunk that will actually be sent. */
     public static ChunkLight computeCenterLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
                                                 final byte[] emissionTable, final byte[] opacityTable) {
-        return computeRegionLight(regionStates, sectionCount, skyLight, emissionTable, opacityTable, true)[4];
+        return REGION.compute(regionStates, sectionCount, skyLight, emissionTable, opacityTable, true)[4];
     }
 
-    private static ChunkLight[] computeRegionLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
-                                                   final byte[] emissionTable, final byte[] opacityTable, final boolean centerOnly) {
-        if (regionStates.length != 9) {
-            throw new IllegalArgumentException("Region must contain exactly 9 chunks");
+    /** Initial chunk packets have no neighbors. The region boundary blocks light just like absent chunks. */
+    public static ChunkLight computeIsolatedLight(final int[][] states, final int sectionCount, final boolean skyLight,
+                                                  final byte[] emissionTable, final byte[] opacityTable) {
+        return SINGLE.compute(new int[][][]{states}, sectionCount, skyLight, emissionTable, opacityTable, false)[0];
+    }
+
+    private ChunkLight[] compute(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
+                                 final byte[] emissionTable, final byte[] opacityTable, final boolean centerOnly) {
+        if (regionStates.length != this.chunksAcross * this.chunksAcross) {
+            throw new IllegalArgumentException("Invalid number of chunks in light region");
         }
         if (sectionCount << 4 > MAX_HEIGHT) {
             throw new IllegalArgumentException("World height exceeds light engine limit");
         }
 
         final int height = sectionCount << 4;
-        // Block index scheme: (y * REGION_SIZE + z) * REGION_SIZE + x
-        final byte[] opacity = new byte[REGION_SIZE * REGION_SIZE * height];
+        // Block index scheme: (y * this.width + z) * this.width + x
+        final byte[] opacity = new byte[this.width * this.width * height];
         final byte[] blockLightData = new byte[opacity.length];
         Arrays.fill(opacity, (byte) 15); // Unloaded chunks are treated as fully opaque
         final byte[] skyLightData = skyLight ? new byte[opacity.length] : null;
-        final int[] skyStart = new int[9];
+        final int[] skyStart = new int[regionStates.length];
         Arrays.fill(skyStart, height);
-        fillRegion(regionStates, opacity, blockLightData, emissionTable, opacityTable, skyLightData, skyStart);
+        this.fillRegion(regionStates, opacity, blockLightData, emissionTable, opacityTable, skyLightData, skyStart);
 
         final IntQueue queue = new IntQueue();
         if (skyLightData != null) {
-            final short[] skyCutoff = new short[REGION_SIZE * REGION_SIZE]; // Topmost block of each column that is not fully sky lit
+            final short[] skyCutoff = new short[this.width * this.width]; // Topmost block of each column that is not fully sky lit
             Arrays.fill(skyCutoff, (short) -1);
-            seedSkyLight(skyLightData, opacity, skyCutoff, skyStart);
-            enqueueSkyLightFrontier(skyLightData, opacity, skyCutoff, queue, height);
-            propagate(skyLightData, opacity, queue, height, true);
+            this.seedSkyLight(skyLightData, opacity, skyCutoff, skyStart);
+            this.enqueueSkyLightFrontier(skyLightData, opacity, skyCutoff, queue, height);
+            this.propagate(skyLightData, opacity, queue, height, true);
             queue.clear();
         }
-        enqueueBlockLightSources(blockLightData, queue);
-        propagate(blockLightData, opacity, queue, height, false);
+        this.enqueueBlockLightSources(blockLightData, queue);
+        this.propagate(blockLightData, opacity, queue, height, false);
 
-        final ChunkLight[] results = new ChunkLight[9];
-        for (int chunkIndex = 0; chunkIndex < 9; chunkIndex++) {
+        final ChunkLight[] results = new ChunkLight[regionStates.length];
+        for (int chunkIndex = 0; chunkIndex < regionStates.length; chunkIndex++) {
             if (regionStates[chunkIndex] == null || (centerOnly && chunkIndex != 4)) {
                 continue;
             }
 
             final ChunkLight light = results[chunkIndex] = new ChunkLight(sectionCount, skyLight);
-            final int baseX = (chunkIndex % 3) * 16;
-            final int baseZ = (chunkIndex / 3) * 16;
+            final int baseX = (chunkIndex % this.chunksAcross) * 16;
+            final int baseZ = (chunkIndex / this.chunksAcross) * 16;
             for (int sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
                 if (skyLightData != null) {
-                    light.setSkyLight(sectionIndex + 1, extractSection(skyLightData, baseX, baseZ, sectionIndex, height));
+                    light.setSkyLight(sectionIndex + 1, this.extractSection(skyLightData, baseX, baseZ, sectionIndex, height));
                 }
-                light.setBlockLight(sectionIndex + 1, extractSection(blockLightData, baseX, baseZ, sectionIndex, height));
+                light.setBlockLight(sectionIndex + 1, this.extractSection(blockLightData, baseX, baseZ, sectionIndex, height));
             }
         }
         return results;
     }
 
     /**
-     * Fills the opacity and emission arrays of the 3x3 chunk region from the java block states.
+     * Fills the opacity and emission arrays of the chunk region from the java block states.
      */
-    private static void fillRegion(final int[][][] regionStates, final byte[] opacity, final byte[] emission, final byte[] emissionTable, final byte[] opacityTable,
-                                   final byte[] skyLight, final int[] skyStart) {
-        for (int chunkIndex = 0; chunkIndex < 9; chunkIndex++) {
+    private void fillRegion(final int[][][] regionStates, final byte[] opacity, final byte[] emission, final byte[] emissionTable, final byte[] opacityTable,
+                            final byte[] skyLight, final int[] skyStart) {
+        for (int chunkIndex = 0; chunkIndex < regionStates.length; chunkIndex++) {
             final int[][] chunkStates = regionStates[chunkIndex];
             if (chunkStates == null) {
                 continue;
             }
 
-            final int baseX = (chunkIndex % 3) << 4;
-            final int baseZ = (chunkIndex / 3) << 4;
+            final int baseX = (chunkIndex % this.chunksAcross) << 4;
+            final int baseZ = (chunkIndex / this.chunksAcross) << 4;
             for (int sectionIndex = chunkStates.length - 1; sectionIndex >= 0; sectionIndex--) {
                 final int[] states = chunkStates[sectionIndex];
                 if (states == null) {
@@ -167,9 +180,9 @@ public final class LightEngine {
                         skyStart[chunkIndex] -= 16;
                     }
                     for (int y = 0; y < 16; y++) {
-                        final int layerBase = ((sectionIndex << 4) + y) * REGION_SIZE_SQUARED;
+                        final int layerBase = ((sectionIndex << 4) + y) * this.layerSize;
                         for (int z = 0; z < 16; z++) {
-                            final int rowBase = layerBase + (baseZ + z) * REGION_SIZE + baseX;
+                            final int rowBase = layerBase + (baseZ + z) * this.width + baseX;
                             Arrays.fill(opacity, rowBase, rowBase + 16, opacityValue);
                             if (fullSky) {
                                 Arrays.fill(skyLight, rowBase, rowBase + 16, (byte) 15);
@@ -183,10 +196,10 @@ public final class LightEngine {
                 }
 
                 for (int y = 0; y < 16; y++) {
-                    final int layerBase = ((sectionIndex << 4) + y) * REGION_SIZE_SQUARED;
+                    final int layerBase = ((sectionIndex << 4) + y) * this.layerSize;
                     final int statesBase = y << 8;
                     for (int z = 0; z < 16; z++) {
-                        final int regionIndex = layerBase + (baseZ + z) * REGION_SIZE + baseX;
+                        final int regionIndex = layerBase + (baseZ + z) * this.width + baseX;
                         final int statesIndex = statesBase | (z << 4);
                         for (int x = 0; x < 16; x++) {
                             final int stateId = states[statesIndex + x];
@@ -203,20 +216,20 @@ public final class LightEngine {
      * Scans every column of the region from the top and assigns sky light to all blocks that are
      * directly lit by the sky.
      */
-    private static void seedSkyLight(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final int[] skyStart) {
-        for (int z = 0; z < REGION_SIZE; z++) {
-            for (int x = 0; x < REGION_SIZE; x++) {
+    private void seedSkyLight(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final int[] skyStart) {
+        for (int z = 0; z < this.width; z++) {
+            for (int x = 0; x < this.width; x++) {
                 int level = 15;
                 short cutoff = -1; // Topmost block of the column that is not fully sky lit
-                for (int y = skyStart[(z >> 4) * 3 + (x >> 4)] - 1; y >= 0; y--) {
-                    final int index = (y * REGION_SIZE + z) * REGION_SIZE + x;
+                for (int y = skyStart[(z >> 4) * this.chunksAcross + (x >> 4)] - 1; y >= 0; y--) {
+                    final int index = (y * this.width + z) * this.width + x;
                     if (level == 15 && opacity[index] == 0) { // Sky light travels downwards without losing level
                         skyLight[index] = 15;
                         continue;
                     }
                     level = Math.max(0, level - Math.max(1, opacity[index] & 0xFF));
                     if (cutoff == -1) {
-                        skyCutoff[z * REGION_SIZE + x] = cutoff = (short) y;
+                        skyCutoff[z * this.width + x] = cutoff = (short) y;
                     }
                     if (level == 0) {
                         break;
@@ -233,32 +246,32 @@ public final class LightEngine {
      * propagation. Fully sky lit cells above the terrain of all neighboring columns are skipped
      * upfront, as all their neighbors are fully sky lit as well.
      */
-    private static void enqueueSkyLightFrontier(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final IntQueue queue, final int height) {
-        for (int z = 0; z < REGION_SIZE; z++) {
-            for (int x = 0; x < REGION_SIZE; x++) {
-                final int column = z * REGION_SIZE + x;
+    private void enqueueSkyLightFrontier(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final IntQueue queue, final int height) {
+        for (int z = 0; z < this.width; z++) {
+            for (int x = 0; x < this.width; x++) {
+                final int column = z * this.width + x;
                 int top = skyCutoff[column];
                 if (x > 0) {
                     top = Math.max(top, skyCutoff[column - 1]);
                 }
-                if (x + 1 < REGION_SIZE) {
+                if (x + 1 < this.width) {
                     top = Math.max(top, skyCutoff[column + 1]);
                 }
                 if (z > 0) {
-                    top = Math.max(top, skyCutoff[column - REGION_SIZE]);
+                    top = Math.max(top, skyCutoff[column - this.width]);
                 }
-                if (z + 1 < REGION_SIZE) {
-                    top = Math.max(top, skyCutoff[column + REGION_SIZE]);
+                if (z + 1 < this.width) {
+                    top = Math.max(top, skyCutoff[column + this.width]);
                 }
 
                 // Above top all horizontal neighbors are already fully lit. Below
                 // the first dim cell the direct sky seed can only decrease.
                 for (int y = top; y >= 0; y--) {
-                    final int level = skyLight[y * REGION_SIZE_SQUARED + column] & 0xFF;
+                    final int level = skyLight[y * this.layerSize + column] & 0xFF;
                     if (level <= 1) {
                         break;
                     }
-                    if (canBrightenNeighbor(skyLight, opacity, x, y, z, level, height, true)) {
+                    if (this.canBrightenNeighbor(skyLight, opacity, x, y, z, level, height, true)) {
                         queue.enqueue(pack(x, y, z));
                     }
                 }
@@ -266,41 +279,41 @@ public final class LightEngine {
         }
     }
 
-    private static void enqueueBlockLightSources(final byte[] blockLight, final IntQueue queue) {
+    private void enqueueBlockLightSources(final byte[] blockLight, final IntQueue queue) {
         for (int index = 0; index < blockLight.length; index++) {
             final int level = blockLight[index] & 0xFF;
             if (level > 1) {
-                final int y = index / REGION_SIZE_SQUARED;
-                final int remainder = index % REGION_SIZE_SQUARED;
-                queue.enqueue(pack(remainder % REGION_SIZE, y, remainder / REGION_SIZE));
+                final int y = index / this.layerSize;
+                final int remainder = index % this.layerSize;
+                queue.enqueue(pack(remainder % this.width, y, remainder / this.width));
             }
         }
     }
 
-    private static void propagate(final byte[] light, final byte[] opacity, final IntQueue queue, final int height, final boolean skyLight) {
+    private void propagate(final byte[] light, final byte[] opacity, final IntQueue queue, final int height, final boolean skyLight) {
         while (!queue.isEmpty()) {
             final int packed = queue.dequeueInt();
             final int x = packed & 0x3F;
             final int z = (packed >>> 6) & 0x3F;
             final int y = packed >>> 12;
-            final int index = (y * REGION_SIZE + z) * REGION_SIZE + x;
+            final int index = (y * this.width + z) * this.width + x;
             final int level = light[index] & 0xFF;
             if (level <= 1) {
                 continue;
             }
 
             for (int[] direction : DIRECTIONS) {
-                spread(light, opacity, queue, x + direction[0], y + direction[1], z + direction[2], direction[1] == -1, level, height, skyLight);
+                this.spread(light, opacity, queue, x + direction[0], y + direction[1], z + direction[2], direction[1] == -1, level, height, skyLight);
             }
         }
     }
 
-    private static void spread(final byte[] light, final byte[] opacity, final IntQueue queue, final int x, final int y, final int z, final boolean downwards, final int level, final int height, final boolean skyLight) {
-        if (x < 0 || x >= REGION_SIZE || z < 0 || z >= REGION_SIZE || y < 0 || y >= height) {
+    private void spread(final byte[] light, final byte[] opacity, final IntQueue queue, final int x, final int y, final int z, final boolean downwards, final int level, final int height, final boolean skyLight) {
+        if (x < 0 || x >= this.width || z < 0 || z >= this.width || y < 0 || y >= height) {
             return;
         }
 
-        final int neighborIndex = (y * REGION_SIZE + z) * REGION_SIZE + x;
+        final int neighborIndex = (y * this.width + z) * this.width + x;
         final int neighborOpacity = opacity[neighborIndex] & 0xFF;
         if (neighborOpacity >= 15) {
             return; // Fully opaque blocks receive no light
@@ -320,16 +333,16 @@ public final class LightEngine {
         }
     }
 
-    private static boolean canBrightenNeighbor(final byte[] light, final byte[] opacity, final int x, final int y, final int z, final int level, final int height, final boolean skyLight) {
+    private boolean canBrightenNeighbor(final byte[] light, final byte[] opacity, final int x, final int y, final int z, final int level, final int height, final boolean skyLight) {
         for (int direction = 0; direction < DIRECTIONS.length; direction++) {
             final int nx = x + DIRECTIONS[direction][0];
             final int ny = y + DIRECTIONS[direction][1];
             final int nz = z + DIRECTIONS[direction][2];
-            if (nx < 0 || nx >= REGION_SIZE || nz < 0 || nz >= REGION_SIZE || ny < 0 || ny >= height) {
+            if (nx < 0 || nx >= this.width || nz < 0 || nz >= this.width || ny < 0 || ny >= height) {
                 continue;
             }
 
-            final int neighborIndex = (ny * REGION_SIZE + nz) * REGION_SIZE + nx;
+            final int neighborIndex = (ny * this.width + nz) * this.width + nx;
             final int neighborOpacity = opacity[neighborIndex] & 0xFF;
             if (neighborOpacity >= 15) {
                 continue;
@@ -353,15 +366,15 @@ public final class LightEngine {
      * {@code null} return value means the whole section is unlit; the shared full array is
      * returned for fully lit sections.
      */
-    private static byte[] extractSection(final byte[] light, final int baseX, final int baseZ, final int sectionIndex, final int height) {
+    private byte[] extractSection(final byte[] light, final int baseX, final int baseZ, final int sectionIndex, final int height) {
         final byte[] data = new byte[LIGHT_LENGTH];
         boolean allZero = true;
         boolean allFifteen = true;
 
         for (int y = 0; y < 16; y++) {
-            final int layerBase = ((sectionIndex << 4) + y) * REGION_SIZE_SQUARED;
+            final int layerBase = ((sectionIndex << 4) + y) * this.layerSize;
             for (int z = 0; z < 16; z++) {
-                int index = layerBase + (baseZ + z) * REGION_SIZE + baseX;
+                int index = layerBase + (baseZ + z) * this.width + baseX;
                 for (int x = 0; x < 16; x++, index++) {
                     final int level = light[index] & 0xFF;
                     final int byteIndex = (y << 7) | (z << 3) | (x >> 1);
