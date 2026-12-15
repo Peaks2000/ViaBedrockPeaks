@@ -108,10 +108,43 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
         return -1;
     }
 
+    public static void bakeTerrain(final ResourcePackStorage packs, final Content output) {
+        // The standalone converter can run without loaded Java mappings.
+        if (BedrockProtocol.MAPPINGS.getJavaBlockStates() == null) {
+            return;
+        }
+        final var terrain = new ChunkBlockModels(BedrockProtocol.MAPPINGS.getJavaBlockStates(),
+                BedrockProtocol.MAPPINGS.getBedrockToJavaBlockStates().values());
+        for (final String id : packs.getBlocks().blocks().keySet().stream().sorted().toList()) {
+            if (!packs.getConverterData().containsKey("cb_" + id + "_world")) {
+                continue;
+            }
+            final String path = "assets/viabedrock/models/" + FOLDER + "/" + StringUtil.makeIdentifierValueSafe(id) + "/world.json";
+            final JsonObject cube = output.getJson(path);
+            if (cube != null) {
+                final int state = terrain.add(output, cube, 0);
+                if (state >= 0) {
+                    packs.getConverterData().put("cb_terrain_" + id, state);
+                }
+            }
+        }
+        final int baked = terrain.write(output);
+        if (baked > 0) {
+            packs.getConverterData().put("terrain_palette", terrain);
+            ViaBedrock.getPlatform().getLogger().info("Baked " + baked + " resource pack block models into terrain");
+        }
+    }
+
     public static Content convertNetworkBlocks(final ResourcePackStorage packs, final BlockProperties[] definitions,
                                                final BlockStateRewriter rewriter) {
         final var converter = new CustomBlockResourceRewriter();
         final Content merged = new InMemoryContent();
+        // Both packs share the same state space. Keep the base palette in the overlay.
+        final ChunkBlockModels terrain = new ChunkBlockModels(BedrockProtocol.MAPPINGS.getJavaBlockStates(),
+                BedrockProtocol.MAPPINGS.getBedrockToJavaBlockStates().values());
+        if (packs.getConverterData().get("terrain_palette") instanceof ChunkBlockModels basePalette) {
+            terrain.include(basePalette);
+        }
         final Set<String> seen = new HashSet<>();
         int models = 0;
         for (final BlockProperties definition : definitions) {
@@ -140,7 +173,7 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
                         break;
                     }
                     try {
-                        model = converter.addNetworkModel(packs, output, identifier, renderComponents, "state_" + variants.size());
+                        model = converter.addNetworkModel(packs, output, terrain, identifier, renderComponents, "state_" + variants.size());
                     } catch (final RuntimeException ignored) {
                         // A malformed optional model falls back to the first resource pack.
                     }
@@ -164,8 +197,9 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
         if (models == 0) {
             return null;
         }
+        final int baked = terrain.write(merged);
         merged.putJson("pack.mcmeta", ResourcePackRewriter.createPackManifest());
-        ViaBedrock.getPlatform().getLogger().info("Converted " + models + " Bedrock block geometry and material variants");
+        ViaBedrock.getPlatform().getLogger().info("Converted " + models + " Bedrock block geometry and material variants, " + baked + " terrain models");
         return merged;
     }
 
@@ -261,7 +295,7 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
     }
 
     private CustomBlockModel addNetworkModel(final ResourcePackStorage packs, final ItemModelContent output,
-                                           final String id, final CompoundTag components, final String variant) {
+                                           final ChunkBlockModels terrain, final String id, final CompoundTag components, final String variant) {
         final CompoundTag geometry = components.getCompoundTag("minecraft:geometry");
         final CompoundTag instances = components.getCompoundTag("minecraft:material_instances");
         if (geometry == null || instances == null) {
@@ -314,8 +348,14 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
         }
         output.putModel(variant, json);
         final String carrier = carrier(components);
+        if (carrier.equals("minecraft:barrier[waterlogged=false]")) {
+            final int state = terrain.add(output, json, rotationY);
+            if (state >= 0) {
+                return new CustomBlockModel(id, variant, scale, state, rotationY, false, true);
+            }
+        }
         final int carrierId = BedrockProtocol.MAPPINGS.getJavaBlockStates().getOrDefault(BlockState.fromString(carrier), 0);
-        return new CustomBlockModel(id, variant, scale, carrierId, rotationY, carrier.startsWith("minecraft:petrified_oak_slab["));
+        return new CustomBlockModel(id, variant, scale, carrierId, rotationY, carrier.startsWith("minecraft:petrified_oak_slab["), false);
     }
 
     private static JsonObject cubeModel(final Map<Direction, String> textures) {

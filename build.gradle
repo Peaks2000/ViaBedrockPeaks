@@ -149,3 +149,6 @@ registerToolTask("convertResourcePack", "net.raphimc.viabedrock.test.ResourcePac
 
 registerToolTask("testEntityModelPairs", "net.raphimc.viabedrock.protocol.rewriter.resourcepack.EntityModelPairsTest",
     "Verifies entity model and texture pairing and dynamic controller fallback")
+
+registerToolTask("testChunkBlockModels", "net.raphimc.viabedrock.protocol.rewriter.resourcepack.ChunkBlockModelsTest",
+    "Verifies terrain palette isolation, overlay reuse, texture routing and display fallback")

@@ -296,14 +296,19 @@ public class ChunkTracker extends StoredObject {
             if (!this.customBlockDisplays.canRender(identifier)) {
                 return Optional.empty();
             }
+            final Object terrain = packs.getConverterData().get("cb_terrain_" + identifier);
+            if (terrain instanceof Integer stateIdForCube) {
+                return Optional.of(new CustomBlockModel(identifier, "world", 1F, stateIdForCube, 0, false, true));
+            }
             final int carrier = BedrockProtocol.MAPPINGS.getJavaBlockStates().getOrDefault(
                 BlockState.fromString("minecraft:barrier[waterlogged=false]"), ProtocolConstants.JAVA_AIR_ID);
-            return Optional.of(new CustomBlockModel(identifier, "world", 1F, carrier, 0, false));
+            return Optional.of(new CustomBlockModel(identifier, "world", 1F, carrier, 0, false, false));
         }).orElse(null);
     }
 
     public void updateCustomBlockDisplay(final BlockPosition position) {
-        this.customBlockDisplays.update(position, this.customBlockModel(position));
+        final CustomBlockModel model = this.customBlockModel(position);
+        this.customBlockDisplays.update(position, model != null && !model.terrain() ? model : null);
     }
 
     private int connectKelp(final BlockPosition position, final int javaState) {
@@ -1224,7 +1229,9 @@ public class ChunkTracker extends StoredObject {
                                     }
                                     final CustomBlockModel model = this.customBlockModel(blockStateRewriter, visible);
                                     if (model != null) {
-                                        blockModels.put(new BlockPosition(baseX + x, baseY + y, baseZ + z), model);
+                                        if (!model.terrain()) {
+                                            blockModels.put(new BlockPosition(baseX + x, baseY + y, baseZ + z), model);
+                                        }
                                         remappedBlockPalette.setIdAt(x, y, z, model.carrier());
                                     }
                                 }

@@ -68,6 +68,7 @@ public final class ResourcePackRewriter {
         for (CompletableFuture<Content> task : tasks) {
             javaContent.putAll(task.getNow(null));
         }
+        CustomBlockResourceRewriter.bakeTerrain(resourcePackStorage, javaContent);
         javaContent.putJson("pack.mcmeta", createPackManifest());
         return javaContent;
     }

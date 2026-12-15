@@ -193,6 +193,6 @@ public class ResourcePackStorage implements StorableObject {
         return this.renderControllers;
     }
 
-    public record CustomBlockModel(String identifier, String variant, float scale, int carrier, int rotationY, boolean slabCarrier) { }
+    public record CustomBlockModel(String identifier, String variant, float scale, int carrier, int rotationY, boolean slabCarrier, boolean terrain) { }
 
 }
