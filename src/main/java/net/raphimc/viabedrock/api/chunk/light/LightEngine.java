@@ -92,22 +92,23 @@ public final class LightEngine {
         final int height = sectionCount << 4;
         // Block index scheme: (y * REGION_SIZE + z) * REGION_SIZE + x
         final byte[] opacity = new byte[REGION_SIZE * REGION_SIZE * height];
-        final byte[] emission = new byte[opacity.length];
-        Arrays.fill(opacity, (byte) 15); // Unloaded chunks are treated as fully opaque
-        fillRegion(regionStates, opacity, emission, emissionTable, opacityTable, height);
-
-        final byte[] skyLightData = skyLight ? new byte[opacity.length] : null;
         final byte[] blockLightData = new byte[opacity.length];
+        Arrays.fill(opacity, (byte) 15); // Unloaded chunks are treated as fully opaque
+        final byte[] skyLightData = skyLight ? new byte[opacity.length] : null;
+        final int[] skyStart = new int[9];
+        Arrays.fill(skyStart, height);
+        fillRegion(regionStates, opacity, blockLightData, emissionTable, opacityTable, skyLightData, skyStart);
 
         final IntQueue queue = new IntQueue();
         if (skyLightData != null) {
             final short[] skyCutoff = new short[REGION_SIZE * REGION_SIZE]; // Topmost block of each column that is not fully sky lit
-            seedSkyLight(skyLightData, opacity, skyCutoff, height);
+            Arrays.fill(skyCutoff, (short) -1);
+            seedSkyLight(skyLightData, opacity, skyCutoff, skyStart);
             enqueueSkyLightFrontier(skyLightData, opacity, skyCutoff, queue, height);
             propagate(skyLightData, opacity, queue, height, true);
             queue.clear();
         }
-        seedBlockLight(blockLightData, emission, queue, height);
+        enqueueBlockLightSources(blockLightData, queue);
         propagate(blockLightData, opacity, queue, height, false);
 
         final ChunkLight[] results = new ChunkLight[9];
@@ -132,7 +133,8 @@ public final class LightEngine {
     /**
      * Fills the opacity and emission arrays of the 3x3 chunk region from the java block states.
      */
-    private static void fillRegion(final int[][][] regionStates, final byte[] opacity, final byte[] emission, final byte[] emissionTable, final byte[] opacityTable, final int height) {
+    private static void fillRegion(final int[][][] regionStates, final byte[] opacity, final byte[] emission, final byte[] emissionTable, final byte[] opacityTable,
+                                   final byte[] skyLight, final int[] skyStart) {
         for (int chunkIndex = 0; chunkIndex < 9; chunkIndex++) {
             final int[][] chunkStates = regionStates[chunkIndex];
             if (chunkStates == null) {
@@ -141,7 +143,7 @@ public final class LightEngine {
 
             final int baseX = (chunkIndex % 3) << 4;
             final int baseZ = (chunkIndex / 3) << 4;
-            for (int sectionIndex = 0; sectionIndex < chunkStates.length; sectionIndex++) {
+            for (int sectionIndex = chunkStates.length - 1; sectionIndex >= 0; sectionIndex--) {
                 final int[] states = chunkStates[sectionIndex];
                 if (states == null) {
                     continue;
@@ -158,12 +160,23 @@ public final class LightEngine {
                 if (singleState) { // Fast path for uniform sections, e.g. all air
                     final byte opacityValue = opacity(javaId0, opacityTable);
                     final byte emissionValue = emission(javaId0, emissionTable);
+                    // A contiguous run of clear sections at the top of a loaded chunk
+                    // gets full sky light. Never skip across a missing or mixed section.
+                    final boolean fullSky = skyLight != null && opacityValue == 0 && skyStart[chunkIndex] == (sectionIndex + 1) * 16;
+                    if (fullSky) {
+                        skyStart[chunkIndex] -= 16;
+                    }
                     for (int y = 0; y < 16; y++) {
                         final int layerBase = ((sectionIndex << 4) + y) * REGION_SIZE_SQUARED;
                         for (int z = 0; z < 16; z++) {
                             final int rowBase = layerBase + (baseZ + z) * REGION_SIZE + baseX;
                             Arrays.fill(opacity, rowBase, rowBase + 16, opacityValue);
-                            Arrays.fill(emission, rowBase, rowBase + 16, emissionValue);
+                            if (fullSky) {
+                                Arrays.fill(skyLight, rowBase, rowBase + 16, (byte) 15);
+                            }
+                            if (emissionValue != 0) {
+                                Arrays.fill(emission, rowBase, rowBase + 16, emissionValue);
+                            }
                         }
                     }
                     continue;
@@ -190,12 +203,12 @@ public final class LightEngine {
      * Scans every column of the region from the top and assigns sky light to all blocks that are
      * directly lit by the sky.
      */
-    private static void seedSkyLight(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final int height) {
+    private static void seedSkyLight(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final int[] skyStart) {
         for (int z = 0; z < REGION_SIZE; z++) {
             for (int x = 0; x < REGION_SIZE; x++) {
                 int level = 15;
                 short cutoff = -1; // Topmost block of the column that is not fully sky lit
-                for (int y = height - 1; y >= 0; y--) {
+                for (int y = skyStart[(z >> 4) * 3 + (x >> 4)] - 1; y >= 0; y--) {
                     final int index = (y * REGION_SIZE + z) * REGION_SIZE + x;
                     if (level == 15 && opacity[index] == 0) { // Sky light travels downwards without losing level
                         skyLight[index] = 15;
@@ -221,31 +234,30 @@ public final class LightEngine {
      * upfront, as all their neighbors are fully sky lit as well.
      */
     private static void enqueueSkyLightFrontier(final byte[] skyLight, final byte[] opacity, final short[] skyCutoff, final IntQueue queue, final int height) {
-        for (int y = height - 1; y >= 0; y--) {
-            for (int z = 0; z < REGION_SIZE; z++) {
-                for (int x = 0; x < REGION_SIZE; x++) {
-                    final int index = (y * REGION_SIZE + z) * REGION_SIZE + x;
-                    final int level = skyLight[index] & 0xFF;
+        for (int z = 0; z < REGION_SIZE; z++) {
+            for (int x = 0; x < REGION_SIZE; x++) {
+                final int column = z * REGION_SIZE + x;
+                int top = skyCutoff[column];
+                if (x > 0) {
+                    top = Math.max(top, skyCutoff[column - 1]);
+                }
+                if (x + 1 < REGION_SIZE) {
+                    top = Math.max(top, skyCutoff[column + 1]);
+                }
+                if (z > 0) {
+                    top = Math.max(top, skyCutoff[column - REGION_SIZE]);
+                }
+                if (z + 1 < REGION_SIZE) {
+                    top = Math.max(top, skyCutoff[column + REGION_SIZE]);
+                }
+
+                // Above top all horizontal neighbors are already fully lit. Below
+                // the first dim cell the direct sky seed can only decrease.
+                for (int y = top; y >= 0; y--) {
+                    final int level = skyLight[y * REGION_SIZE_SQUARED + column] & 0xFF;
                     if (level <= 1) {
-                        continue;
+                        break;
                     }
-
-                    if (level == 15) { // Cheap check whether any horizontal neighbor column is taller than this cell
-                        boolean neighborColumnTaller = false;
-                        if (x > 0 && skyCutoff[z * REGION_SIZE + x - 1] >= y) {
-                            neighborColumnTaller = true;
-                        } else if (x < REGION_SIZE - 1 && skyCutoff[z * REGION_SIZE + x + 1] >= y) {
-                            neighborColumnTaller = true;
-                        } else if (z > 0 && skyCutoff[(z - 1) * REGION_SIZE + x] >= y) {
-                            neighborColumnTaller = true;
-                        } else if (z < REGION_SIZE - 1 && skyCutoff[(z + 1) * REGION_SIZE + x] >= y) {
-                            neighborColumnTaller = true;
-                        }
-                        if (!neighborColumnTaller) {
-                            continue;
-                        }
-                    }
-
                     if (canBrightenNeighbor(skyLight, opacity, x, y, z, level, height, true)) {
                         queue.enqueue(pack(x, y, z));
                     }
@@ -254,14 +266,9 @@ public final class LightEngine {
         }
     }
 
-    private static void seedBlockLight(final byte[] blockLight, final byte[] emission, final IntQueue queue, final int height) {
-        for (int index = 0; index < emission.length; index++) {
-            final int level = emission[index] & 0xFF;
-            if (level == 0) {
-                continue;
-            }
-
-            blockLight[index] = (byte) level;
+    private static void enqueueBlockLightSources(final byte[] blockLight, final IntQueue queue) {
+        for (int index = 0; index < blockLight.length; index++) {
+            final int level = blockLight[index] & 0xFF;
             if (level > 1) {
                 final int y = index / REGION_SIZE_SQUARED;
                 final int remainder = index % REGION_SIZE_SQUARED;
