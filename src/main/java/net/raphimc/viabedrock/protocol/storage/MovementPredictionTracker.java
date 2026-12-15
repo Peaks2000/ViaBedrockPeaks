@@ -162,8 +162,15 @@ public final class MovementPredictionTracker {
         final boolean stoppedZ = collisionReplay && Math.abs(authoritativeVelocity.z()) <= CORRECTION_EPSILON;
         final boolean correctedX = stoppedX && Math.abs(correctionDelta.x()) > CORRECTION_EPSILON;
         final boolean correctedZ = stoppedZ && Math.abs(correctionDelta.z()) > CORRECTION_EPSILON;
-        final boolean stabilizeX = blockedX || (stoppedX && (correctedSnapshot.correctedX() || correctedX));
-        final boolean stabilizeZ = blockedZ || (stoppedZ && (correctedSnapshot.correctedZ() || correctedZ));
+        // A stopped axis belongs to the lower face. Once grounded above it, apply the
+        // host offset to later travel instead of snapping back to that old contact point.
+        final boolean clearedLedge = historical && correctedSnapshot.horizontalCollision() && !currentHorizontalCollision
+            && currentOnGround && !currentContinuousVerticalMovement && laterMovement.y() > CORRECTION_EPSILON
+            && currentPosition.y() > authoritativePosition.y() + CORRECTION_EPSILON;
+        final boolean stabilizeX = !(clearedLedge && Math.abs(laterMovement.x()) > CORRECTION_EPSILON)
+            && (blockedX || (stoppedX && (correctedSnapshot.correctedX() || correctedX)));
+        final boolean stabilizeZ = !(clearedLedge && Math.abs(laterMovement.z()) > CORRECTION_EPSILON)
+            && (blockedZ || (stoppedZ && (correctedSnapshot.correctedZ() || correctedZ)));
 
         final boolean laterVerticalDescent = laterMovement.y() < -CORRECTION_EPSILON;
         final boolean laterNonAscendingPosition = laterMovement.y() <= CORRECTION_EPSILON;
