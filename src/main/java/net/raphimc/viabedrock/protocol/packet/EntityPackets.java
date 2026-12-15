@@ -537,6 +537,10 @@ public final class EntityPackets {
                 entity.updateEntityData(entityData, javaEntityData);
                 entity.translateEntityProperties(entityProperties, javaEntityData);
             }
+            if (javaEntityData.isEmpty()) {
+                wrapper.cancel();
+                return;
+            }
             wrapper.write(Types.VAR_INT, entity.javaId()); // entity id
             wrapper.write(VersionedTypes.V26_4.entityDataList, javaEntityData); // entity data
         });

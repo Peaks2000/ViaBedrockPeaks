@@ -25,7 +25,6 @@ import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.ViaBedrock;
-import net.raphimc.viabedrock.api.util.EnumUtil;
 import net.raphimc.viabedrock.api.util.MathUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
@@ -40,7 +39,6 @@ import net.raphimc.viabedrock.protocol.rewriter.resourcepack.CustomEntityResourc
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 import net.raphimc.viabedrock.protocol.types.entitydata.EntityDataTypesBedrock;
 
-import java.math.BigInteger;
 import java.util.*;
 import java.util.logging.Level;
 
@@ -106,6 +104,9 @@ public class Entity {
     public final void updateEntityData(final EntityData[] entityData) {
         final List<EntityData> javaEntityData = new ArrayList<>();
         this.updateEntityData(entityData, javaEntityData);
+        if (javaEntityData.isEmpty()) {
+            return;
+        }
         final PacketWrapper setEntityData = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_DATA, this.user);
         setEntityData.write(Types.VAR_INT, this.javaId); // entity id
         setEntityData.write(VersionedTypes.V26_4.entityDataList, javaEntityData); // entity data
@@ -116,7 +117,7 @@ public class Entity {
         for (EntityData data : entityData) {
             final ActorDataIds dataId = ActorDataIds.getByValue(data.id());
             if (dataId == null) {
-                ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Unknown ActorDataIds: " + data.id());
+                ViaBedrock.getPlatform().getLogger().fine(() -> "Unknown ActorDataIds: " + data.id());
                 continue;
             }
             final DataItemType expectedType = BedrockProtocol.MAPPINGS.getBedrockEntityDataTypes().get(dataId);
@@ -246,15 +247,37 @@ public class Entity {
         return this.entityData;
     }
 
+    private long flagWord(final ActorDataIds id) {
+        final EntityData data = this.entityData.get(id);
+        return data == null ? 0L : data.<Long>value();
+    }
+
+    public boolean hasEntityFlag(final ActorFlags flag) {
+        final int bit = flag.getValue();
+        if (bit < 0 || bit >= 2 * Long.SIZE) {
+            return false;
+        }
+        final long word = this.flagWord(bit < Long.SIZE ? ActorDataIds.RESERVED_0 : ActorDataIds.RESERVED_092);
+        return (word & (1L << (bit % Long.SIZE))) != 0;
+    }
+
     public Set<ActorFlags> entityFlags() {
-        BigInteger combinedFlags = BigInteger.ZERO;
-        if (this.entityData.containsKey(ActorDataIds.RESERVED_0)) {
-            combinedFlags = combinedFlags.add(BigInteger.valueOf(this.entityData.get(ActorDataIds.RESERVED_0).<Long>value().longValue()));
+        // Each word is an independent unsigned bitmask. Sign extension of EATING
+        // (bit 63) would otherwise change movement flags in the second word.
+        final EnumSet<ActorFlags> flags = EnumSet.noneOf(ActorFlags.class);
+        addFlags(flags, this.flagWord(ActorDataIds.RESERVED_0), 0);
+        addFlags(flags, this.flagWord(ActorDataIds.RESERVED_092), Long.SIZE);
+        return flags;
+    }
+
+    private static void addFlags(final Set<ActorFlags> flags, long word, final int offset) {
+        while (word != 0) {
+            final ActorFlags flag = ActorFlags.getByValue(offset + Long.numberOfTrailingZeros(word));
+            if (flag != null) {
+                flags.add(flag);
+            }
+            word &= word - 1;
         }
-        if (this.entityData.containsKey(ActorDataIds.RESERVED_092)) {
-            combinedFlags = combinedFlags.add(BigInteger.valueOf(this.entityData.get(ActorDataIds.RESERVED_092).<Long>value().longValue()).shiftLeft(64));
-        }
-        return EnumUtil.getEnumSetFromBitmask(ActorFlags.class, combinedFlags, ActorFlags::getValue);
     }
 
     public String name() {

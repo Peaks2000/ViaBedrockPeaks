@@ -437,9 +437,9 @@ public class ClientPlayerEntity extends PlayerEntity {
      * one-or-more-tick metadata delay when Java starts climbing a ladder or vine.
      */
     public boolean isOnClimbable() {
-        if (this.clientClimbing || this.entityFlags().contains(ActorFlags.WALLCLIMBING)
-            || this.entityFlags().contains(ActorFlags.IN_ASCENDABLE_BLOCK)
-            || this.entityFlags().contains(ActorFlags.IN_SCAFFOLDING)) {
+        if (this.clientClimbing || this.hasEntityFlag(ActorFlags.WALLCLIMBING)
+            || this.hasEntityFlag(ActorFlags.IN_ASCENDABLE_BLOCK)
+            || this.hasEntityFlag(ActorFlags.IN_SCAFFOLDING)) {
             return true;
         }
 

@@ -173,7 +173,7 @@ public class EntityTracker extends StoredObject {
     public void removeItemFrame(final BlockPosition position) {
         if (this.itemFrames.containsKey(position)) {
             final PacketWrapper removeEntities = PacketWrapper.create(ClientboundPackets26_4.REMOVE_ENTITIES, this.user());
-            removeEntities.write(Types.VAR_INT_ARRAY_PRIMITIVE, new int[]{this.itemFrames.getInt(position)}); // entity ids
+            removeEntities.write(Types.VAR_INT_ARRAY_PRIMITIVE, new int[]{this.itemFrames.removeInt(position)}); // entity ids
             removeEntities.send(BedrockProtocol.class);
         }
     }

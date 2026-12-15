@@ -627,9 +627,9 @@ public final class ClientPlayerPackets {
             if (clientPlayer.isGliding() && (
                 clientPlayer.isOnGround()
                     || clientPlayer.effects().containsKey("minecraft:levitation")
-                    || clientPlayer.entityFlags().contains(ActorFlags.WALLCLIMBING)
-                    || clientPlayer.entityFlags().contains(ActorFlags.IN_ASCENDABLE_BLOCK)
-                    || clientPlayer.entityFlags().contains(ActorFlags.IN_SCAFFOLDING))
+                    || clientPlayer.hasEntityFlag(ActorFlags.WALLCLIMBING)
+                    || clientPlayer.hasEntityFlag(ActorFlags.IN_ASCENDABLE_BLOCK)
+                    || clientPlayer.hasEntityFlag(ActorFlags.IN_SCAFFOLDING))
             ) {
                 clientPlayer.setGliding(false);
                 clientPlayer.addAuthInputData(PlayerAuthInputData.StopGliding);

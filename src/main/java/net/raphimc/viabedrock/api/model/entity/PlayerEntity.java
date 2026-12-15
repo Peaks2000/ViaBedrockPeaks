@@ -52,7 +52,7 @@ public class PlayerEntity extends LivingEntity {
     void updateSleepingPose(final List<EntityData> output) {
         final EntityData bed = this.entityData.get(ActorDataIds.BED_POSITION);
         final BlockPosition position = bed != null && bed.value() instanceof BlockPosition pos
-            && this.entityFlags().contains(ActorFlags.SLEEPING) ? pos : null;
+            && this.hasEntityFlag(ActorFlags.SLEEPING) ? pos : null;
         if (java.util.Objects.equals(position, this.sleepingPosition)) {
             return;
         }

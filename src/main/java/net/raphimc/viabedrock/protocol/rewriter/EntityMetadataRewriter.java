@@ -371,6 +371,10 @@ public final class EntityMetadataRewriter {
                 }
             }
             case OWNER -> {
+                // Projectiles also carry OWNER, but Java only uses this metadata for tameable mobs.
+                if (!entity.javaType().isOrHasParent(EntityTypes26_4.TAMABLE_ANIMAL)) {
+                    break;
+                }
                 final long ownerId = readNumber(entityData).longValue();
                 if (ownerId == -1) {
                     break; // No owner
@@ -380,11 +384,7 @@ public final class EntityMetadataRewriter {
                     ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Failed to find owner entity with id " + ownerId + " for entity " + entity.type());
                     break;
                 }
-                if (entity.javaType().isOrHasParent(EntityTypes26_4.TAMABLE_ANIMAL)) {
-                    javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.OWNERUUID), VersionedTypes.V26_4.entityDataTypes().optionalUUIDType, ownerEntity.javaUuid()));
-                } else {
-                    ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received OWNER for non-TAMEABLE_ANIMAL entity " + entity.type());
-                }
+                javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.OWNERUUID), VersionedTypes.V26_4.entityDataTypes().optionalUUIDType, ownerEntity.javaUuid()));
             }
             case FUSE_TIME -> {
                 final int fuseTime = readNumber(entityData).intValue();
@@ -708,8 +708,6 @@ public final class EntityMetadataRewriter {
                         break;
                     }
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.ATTACK_TARGET), VersionedTypes.V26_4.entityDataTypes().varIntType, targetEntity.javaId()));
-                } else if (targetId != 0) {
-                    ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received TARGET for non-GUARDIAN entity " + entity.type() + " with non-zero value " + targetId);
                 }
             }
             case BLOCK_TARGET -> {
@@ -827,7 +825,7 @@ public final class EntityMetadataRewriter {
         final EntityData alwaysShow = entity.entityData().get(ActorDataIds.NAMETAG_ALWAYS_SHOW);
         final boolean alwaysVisible = alwaysShow != null
             ? readNumber(alwaysShow).byteValue() != 0
-            : entity.entityFlags().contains(ActorFlags.ALWAYS_SHOW_NAME);
+            : entity.hasEntityFlag(ActorFlags.ALWAYS_SHOW_NAME);
         final EntityData name = entity.entityData().get(ActorDataIds.NAME);
         // Java otherwise shows the default "Armor Stand" label for a nameless stand.
         final boolean visible = alwaysVisible && (!entity.javaType().is(EntityTypes26_4.ARMOR_STAND)
