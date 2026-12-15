@@ -119,7 +119,6 @@ public class ChunkTracker extends StoredObject {
     public ChunkTracker(final UserConnection user, final Dimension dimension) {
         super(user);
         this.dimension = dimension;
-        this.customBlockDisplays = new CustomBlockDisplays(user);
 
         final GameSessionStorage gameSession = user.get(GameSessionStorage.class);
         final CompoundTag registries = gameSession.getJavaRegistries();
@@ -128,6 +127,7 @@ public class ChunkTracker extends StoredObject {
         final CompoundTag biomeRegistry = registries.getCompoundTag(RegistryKeys.WORLDGEN_BIOME);
         final CompoundTag dimensionTag = dimensionRegistry.getCompoundTag(dimensionKey);
         this.minY = dimensionTag.getNumberTag("min_y").asInt();
+        this.customBlockDisplays = new CustomBlockDisplays(user, new CustomBlockLight(this.chunkLight, this.minY));
         this.worldHeight = dimensionTag.getNumberTag("height").asInt();
         this.skyLight = dimensionTag.getNumberTag("has_skylight") != null && dimensionTag.getNumberTag("has_skylight").asByte() != 0;
         this.chunkType = new ChunkType26_4(this.worldHeight >> 4, MathUtil.ceilLog2(BedrockProtocol.MAPPINGS.getJavaBlockStates().size()), MathUtil.ceilLog2(biomeRegistry.size()));
@@ -187,6 +187,7 @@ public class ChunkTracker extends StoredObject {
         this.dirtyChunks.remove(chunkKey);
         this.lightStateCache.remove(chunkKey);
         this.chunkLight.remove(chunkKey);
+        this.customBlockDisplays.refreshNeighbors(chunkPos.chunkX(), chunkPos.chunkZ());
         this.lightDirtyChunks.remove(chunkKey);
         this.lightVersions.remove(chunkKey);
         this.invalidateNearbyLight(chunkPos.chunkX(), chunkPos.chunkZ());
@@ -664,8 +665,9 @@ public class ChunkTracker extends StoredObject {
         if (confirmedBreak) {
             PacketFactory.flushJavaBlockChangedAck(this.user());
         }
-        this.customBlockDisplays.replaceChunk(chunkKey, blockModels);
         this.chunkLight.put(chunkKey, light);
+        this.customBlockDisplays.replaceChunk(chunkKey, blockModels);
+        this.customBlockDisplays.refreshLight(chunkX, chunkZ);
         this.lightVersions.merge(chunkKey, 1L, Long::sum);
         // Initial lighting uses this chunk alone. Refresh its borders with any loaded neighbors.
         this.lightDirtyChunks.add(chunkKey);
@@ -874,6 +876,7 @@ public class ChunkTracker extends StoredObject {
                 lightUpdate.write(Types.VAR_INT, position.chunkZ());
                 this.writeLightData(lightUpdate, lightData);
                 lightUpdate.send(BedrockProtocol.class);
+                this.customBlockDisplays.refreshLight(position.chunkX(), position.chunkZ());
             });
         });
     }
