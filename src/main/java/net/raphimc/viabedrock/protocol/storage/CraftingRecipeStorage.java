@@ -12,6 +12,7 @@ package net.raphimc.viabedrock.protocol.storage;
 import com.viaversion.viaversion.api.connection.StoredObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
+import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.api.type.Types;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
@@ -19,7 +20,9 @@ import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Tracks the shaped and shapeless recipes needed to turn Java result-slot clicks into Bedrock stack requests. */
@@ -27,29 +30,96 @@ public final class CraftingRecipeStorage extends StoredObject {
 
     private static final int WILDCARD_AUX_VALUE = 32767;
 
-    private final List<Recipe> recipes = new ArrayList<>();
+    private final Map<Integer, Recipe> recipes = new LinkedHashMap<>();
+    private Map<Integer, String> identifiers = Map.of();
 
     public CraftingRecipeStorage(final UserConnection user) {
         super(user);
     }
 
     public void read(final PacketWrapper wrapper) {
-        this.recipes.clear();
-        final ItemRewriter itemRewriter = this.user().get(ItemRewriter.class);
+        final ItemRewriter items = this.user().get(ItemRewriter.class);
+        this.read(wrapper, items.itemType(), items.getItems().inverse());
+    }
 
+    void read(final PacketWrapper wrapper, final Type<BedrockItem> itemType, final Map<Integer, String> identifiers) {
+        // The reset flag follows all eleven lists. A recipe unlock (including Geyser's
+        // single-recipe updates) must not invalidate unrelated recipes already in use.
+        final List<Recipe> batch = new ArrayList<>();
         final int shapedCount = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
         for (int i = 0; i < shapedCount; i++) {
-            this.recipes.add(this.readShaped(wrapper, itemRewriter));
+            batch.add(this.readShaped(wrapper, itemType));
         }
-
         final int shapelessCount = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
         for (int i = 0; i < shapelessCount; i++) {
-            this.recipes.add(this.readShapeless(wrapper, itemRewriter));
+            batch.add(this.readShapeless(wrapper, itemType));
+        }
+        this.readOtherRecipes(wrapper, itemType);
+        if (wrapper.read(Types.BOOLEAN)) {
+            this.recipes.clear();
+        }
+        this.identifiers = identifiers;
+        for (Recipe recipe : batch) {
+            this.recipes.put(recipe.networkId(), recipe);
+        }
+    }
+
+    // Decode the non-grid lists to reach cleanRecipes without treating chemistry,
+    // smithing or brewing recipes as valid crafting table inputs.
+    private void readOtherRecipes(final PacketWrapper wrapper, final Type<BedrockItem> itemType) {
+        final int multi = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        for (int i = 0; i < multi; i++) {
+            wrapper.read(BedrockTypes.LONG_LE);
+            wrapper.read(BedrockTypes.LONG_LE);
+            wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        }
+        for (int group = 0; group < 2; group++) { // user and chemistry shapeless
+            final int count = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+            for (int i = 0; i < count; i++) {
+                this.readShapeless(wrapper, itemType);
+            }
+        }
+        final int chemistry = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        for (int i = 0; i < chemistry; i++) {
+            this.readShaped(wrapper, itemType);
+        }
+        this.readSmithing(wrapper, itemType, true);
+        this.readSmithing(wrapper, itemType, false);
+        readMixes(wrapper, 6); // potion mix: input, reagent and output with metadata
+        readMixes(wrapper, 3); // container mix: three item ids
+        final int reducers = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        for (int i = 0; i < reducers; i++) {
+            wrapper.read(BedrockTypes.VAR_INT);
+            readMixes(wrapper, 2); // material outputs: id and count
+        }
+    }
+
+    private void readSmithing(final PacketWrapper wrapper, final Type<BedrockItem> itemType, final boolean transform) {
+        final int count = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        for (int i = 0; i < count; i++) {
+            wrapper.read(BedrockTypes.STRING);
+            this.readIngredient(wrapper); // template
+            this.readIngredient(wrapper); // base
+            this.readIngredient(wrapper); // addition
+            if (transform) {
+                wrapper.read(itemType);
+            }
+            wrapper.read(BedrockTypes.STRING);
+            wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        }
+    }
+
+    private static void readMixes(final PacketWrapper wrapper, final int fields) {
+        final int count = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
+        for (int i = 0; i < count; i++) {
+            for (int field = 0; field < fields; field++) {
+                wrapper.read(BedrockTypes.VAR_INT);
+            }
         }
     }
 
     public Match find(final BedrockItem output, final BedrockItem[] gridItems, final int[] gridSlots, final int gridWidth) {
-        for (Recipe recipe : this.recipes) {
+        for (Recipe recipe : this.recipes.values()) {
             if (!sameItem(recipe.output(), output) || recipe.output().amount() != output.amount()) {
                 continue;
             }
@@ -63,7 +133,7 @@ public final class CraftingRecipeStorage extends StoredObject {
     }
 
     public Match find(final BedrockItem[] gridItems, final int[] gridSlots, final int gridWidth) {
-        for (Recipe recipe : this.recipes) {
+        for (Recipe recipe : this.recipes.values()) {
             final Match match = this.match(recipe, gridItems, gridSlots, gridWidth);
             if (match != null) {
                 return match;
@@ -79,7 +149,7 @@ public final class CraftingRecipeStorage extends StoredObject {
         return consumed != null ? new Match(recipe.networkId(), recipe.output().copy(), consumed) : null;
     }
 
-    private Recipe readShaped(final PacketWrapper wrapper, final ItemRewriter itemRewriter) {
+    private Recipe readShaped(final PacketWrapper wrapper, final Type<BedrockItem> itemType) {
         wrapper.read(BedrockTypes.STRING); // recipe id
         final int width = wrapper.read(BedrockTypes.VAR_INT);
         final int height = wrapper.read(BedrockTypes.VAR_INT);
@@ -87,7 +157,7 @@ public final class CraftingRecipeStorage extends StoredObject {
         if (ingredients.size() != width * height) {
             throw new IllegalStateException("Invalid shaped recipe ingredient count: " + ingredients.size() + " != " + (width * height));
         }
-        final BedrockItem output = this.readFirstOutput(wrapper, itemRewriter);
+        final BedrockItem output = this.readFirstOutput(wrapper, itemType);
         wrapper.read(BedrockTypes.LONG_LE); // UUID most-significant bits
         wrapper.read(BedrockTypes.LONG_LE); // UUID least-significant bits
         wrapper.read(BedrockTypes.STRING); // crafting tag
@@ -98,10 +168,10 @@ public final class CraftingRecipeStorage extends StoredObject {
         return new Recipe(networkId, width, height, ingredients, output, true, assumeSymmetry);
     }
 
-    private Recipe readShapeless(final PacketWrapper wrapper, final ItemRewriter itemRewriter) {
+    private Recipe readShapeless(final PacketWrapper wrapper, final Type<BedrockItem> itemType) {
         wrapper.read(BedrockTypes.STRING); // recipe id
         final List<Ingredient> ingredients = this.readIngredients(wrapper);
-        final BedrockItem output = this.readFirstOutput(wrapper, itemRewriter);
+        final BedrockItem output = this.readFirstOutput(wrapper, itemType);
         wrapper.read(BedrockTypes.LONG_LE); // UUID most-significant bits
         wrapper.read(BedrockTypes.LONG_LE); // UUID least-significant bits
         wrapper.read(BedrockTypes.STRING); // crafting tag
@@ -111,11 +181,11 @@ public final class CraftingRecipeStorage extends StoredObject {
         return new Recipe(networkId, 0, 0, ingredients, output, false, false);
     }
 
-    private BedrockItem readFirstOutput(final PacketWrapper wrapper, final ItemRewriter itemRewriter) {
+    private BedrockItem readFirstOutput(final PacketWrapper wrapper, final Type<BedrockItem> itemType) {
         final int outputCount = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT);
         BedrockItem output = BedrockItem.empty();
         for (int i = 0; i < outputCount; i++) {
-            final BedrockItem item = wrapper.read(itemRewriter.itemType()); // NetworkItemInstanceDescriptorData
+            final BedrockItem item = wrapper.read(itemType); // NetworkItemInstanceDescriptorData
             if (i == 0) {
                 output = item;
             }
@@ -270,8 +340,7 @@ public final class CraftingRecipeStorage extends StoredObject {
             return false;
         }
 
-        final ItemRewriter itemRewriter = this.user().get(ItemRewriter.class);
-        final String identifier = itemRewriter.getItems().inverse().get(item.identifier());
+        final String identifier = this.identifiers.get(item.identifier());
         if (identifier == null) {
             return false;
         }
