@@ -18,6 +18,7 @@
 package net.raphimc.viabedrock.api.model.entity;
 
 import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_4;
 import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
@@ -27,6 +28,8 @@ import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets
 import net.raphimc.viabedrock.api.util.StringUtil;
 import net.raphimc.viabedrock.api.util.TextUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorFlags;
 import net.raphimc.viabedrock.protocol.data.enums.java.PlayerTeamMethod;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.TeamCollisionRule;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.TeamVisibility;
@@ -43,6 +46,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class PlayerEntity extends LivingEntity {
 
     protected PlayerAbilities abilities;
+    private BlockPosition sleepingPosition;
+
+    // Bed position and the high flag word can arrive in either order in the same update.
+    void updateSleepingPose(final List<EntityData> output) {
+        final EntityData bed = this.entityData.get(ActorDataIds.BED_POSITION);
+        final BlockPosition position = bed != null && bed.value() instanceof BlockPosition pos
+            && this.entityFlags().contains(ActorFlags.SLEEPING) ? pos : null;
+        if (java.util.Objects.equals(position, this.sleepingPosition)) {
+            return;
+        }
+        this.sleepingPosition = position;
+        output.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.SLEEPING_POS),
+            VersionedTypes.V26_4.entityDataTypes.optionalBlockPositionType, position));
+        output.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.POSE),
+            VersionedTypes.V26_4.entityDataTypes.poseType, position == null ? 0 : 2)); // Standing / sleeping
+    }
 
     public PlayerEntity(final UserConnection user, final long runtimeId, final int javaId, final UUID javaUuid, final PlayerAbilities abilities) {
         super(user, abilities.entityUniqueId(), runtimeId, "minecraft:player", javaId, javaUuid, EntityTypes26_4.PLAYER);
@@ -103,7 +122,8 @@ public class PlayerEntity extends LivingEntity {
 
     @Override
     public float eyeOffset() {
-        return 1.62F;
+        // Bedrock reports a sleeping player at bed Y + 0.90625. Java rests on the 9/16-high mattress.
+        return this.sleepingPosition == null ? 1.62F : 0.34375F;
     }
 
     public PlayerAbilities abilities() {

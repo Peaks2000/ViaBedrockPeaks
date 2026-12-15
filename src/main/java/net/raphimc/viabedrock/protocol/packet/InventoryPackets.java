@@ -528,18 +528,22 @@ public final class InventoryPackets {
                 // Apply them after any rollback so acknowledged predictions never retain their
                 // temporary negative client request ID.
                 boolean matchedPrediction = !corrections.isEmpty();
+                boolean craftConfirmed = !corrections.isEmpty();
                 for (StackResponseCorrection correction : corrections) {
                     final Container container = inventoryTracker.getContainerFromName(correction.containerName(), correction.slot());
                     if (container == null) {
                         matchedPrediction = false;
+                        craftConfirmed = false;
                         continue;
                     }
                     final int storageSlot = container.stackResponseSlot(correction.slot());
                     if (storageSlot < 0 || storageSlot >= container.size()) {
                         matchedPrediction = false;
+                        craftConfirmed = false;
                         continue;
                     }
                     final BedrockItem expected = container.getItem(storageSlot);
+                    craftConfirmed &= expected.amount() == correction.amount();
                     matchedPrediction &= expected.amount() == correction.amount()
                         && (container == inventoryTracker.getInventoryContainer() || container == inventoryTracker.getHudContainer() && storageSlot == 0);
                     if (correction.amount() == 0) {
@@ -582,6 +586,14 @@ public final class InventoryPackets {
                     }
                 } else if (!javaClientManagedSuccess) {
                     final Container menu = inventoryTracker.getCurrentContainer();
+                    // A rejected result click can clear the output without clearing its ingredients.
+                    // Recompute from the corrected grid, never from the rejected prediction.
+                    if (result != ItemStackNetResult.Success && (menu instanceof InventoryContainer || menu instanceof CraftingTableContainer)) {
+                        menu.updateCraftingOutput(inventoryTracker);
+                    }
+                    if (menu != null && menu.continueCrafting(requestId, result == ItemStackNetResult.Success && craftConfirmed)) {
+                        continue;
+                    }
                     // Java already displayed the second half of this move. Publishing the
                     // intermediate pickup would briefly put the stack back on the cursor.
                     // Network IDs above still have to be committed before the next click.

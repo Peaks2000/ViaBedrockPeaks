@@ -243,6 +243,10 @@ public final class InteractionPackets {
             final BlockPosition target = insideBlock ? position : position.getRelative(face);
             BedrockItem transactionItem = heldItem;
             if (unchanged == null || unchanged != sequence) {
+                final int doorOffset = wrapper.user().get(BlockStateRewriter.class).doorNeighborOffset(clickedState);
+                if (doorOffset != 0) {
+                    predictions.rememberDoor(position, doorOffset, now);
+                }
                 final int placedState = wrapper.user().get(ItemRewriter.class).fixedPlacementBlockState(heldItem);
                 if (placedState != 0 && clientPlayer.javaGameMode() == GameMode.SURVIVAL) {
                     transactionItem = predictions.trackBridgePlacement(sequence, position, target, placedState, now,

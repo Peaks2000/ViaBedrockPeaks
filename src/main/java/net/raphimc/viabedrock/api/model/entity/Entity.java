@@ -130,6 +130,9 @@ public class Entity {
                 // ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received unknown entity data: " + dataId + " for entity type: " + this.type);
             }
         }
+        if (this instanceof PlayerEntity player) {
+            player.updateSleepingPose(javaEntityData);
+        }
         if (this.legacyModel != null) {
             final var flags = this.entityFlags();
             final EntityData sharedFlags = EntityMetadataRewriter.sharedFlags(this, flags);

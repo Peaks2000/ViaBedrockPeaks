@@ -52,6 +52,10 @@ public abstract class Container {
     protected final BlockPosition position;
     protected final BedrockItem[] items;
     protected final Set<String> validBlockTags;
+    private int batchRequest;
+    private int batchRecipe;
+    private int remainingCrafts;
+
     private int quickCraftType = -1;
     private final Set<Integer> quickCraftSlots = new LinkedHashSet<>();
 
@@ -75,6 +79,25 @@ public abstract class Container {
         this.validBlockTags = validBlockTags;
     }
 
+    public boolean continueCrafting(final int requestId, final boolean accepted) {
+        if (requestId != this.batchRequest || this.remainingCrafts == 0) {
+            return false;
+        }
+        this.batchRequest = 0;
+        final int remaining = this.remainingCrafts;
+        this.remainingCrafts = 0;
+        return accepted && this.craftBatch(remaining, this.batchRecipe);
+    }
+
+    private boolean craftBatch(final int limit, final int recipeId) {
+        final InventoryTracker tracker = this.user.get(InventoryTracker.class);
+        final Map<Container, BedrockItem[]> snapshots = new IdentityHashMap<>();
+        final boolean small = this instanceof InventoryContainer;
+        this.updateCraftingOutput(tracker);
+        return this.user.get(InventoryRequestTracker.class).send(id -> this.handleCrafting((byte) 0,
+            ContainerInput.QUICK_MOVE, tracker, snapshots, small ? 28 : 32, small ? 2 : 3, id, limit, recipeId), snapshots);
+    }
+
     public boolean handleClick(final int revision, final short slot, final byte button, final ContainerInput action) {
         final InventoryTracker inventoryTracker = this.user.get(InventoryTracker.class);
         final InventoryRequestTracker requestTracker = this.user.get(InventoryRequestTracker.class);
@@ -93,7 +116,7 @@ public abstract class Container {
             if ((this instanceof InventoryContainer || this instanceof CraftingTableContainer) && slot == 0) {
                 final int gridStart = this instanceof InventoryContainer ? 28 : 32;
                 final int gridWidth = this instanceof InventoryContainer ? 2 : 3;
-                return this.handleCrafting(button, action, inventoryTracker, snapshots, gridStart, gridWidth, requestId);
+                return this.handleCrafting(button, action, inventoryTracker, snapshots, gridStart, gridWidth, requestId, 255, -1);
             }
             return switch (action) {
                 case PICKUP -> this.singleton(this.handlePickup(slot, button, inventoryTracker, snapshots, requestId));
@@ -280,7 +303,7 @@ public abstract class Container {
             || (this instanceof CraftingTableContainer && javaSlot >= 1 && javaSlot <= 9);
     }
 
-    private void updateCraftingOutput(final InventoryTracker tracker) {
+    public void updateCraftingOutput(final InventoryTracker tracker) {
         final int gridStart = this instanceof InventoryContainer ? 28 : 32;
         final int gridWidth = this instanceof InventoryContainer ? 2 : 3;
         final BedrockItem[] gridItems = new BedrockItem[gridWidth * gridWidth];
@@ -296,7 +319,7 @@ public abstract class Container {
 
     private List<InventoryStackRequest.Action> handleCrafting(final byte button, final ContainerInput action,
                                                               final InventoryTracker tracker, final Map<Container, BedrockItem[]> snapshots,
-                                                              final int gridStart, final int gridWidth, final int requestId) {
+                                                              final int gridStart, final int gridWidth, final int requestId, final int limit, final int recipeId) {
         if ((action != ContainerInput.PICKUP || button != 0) && action != ContainerInput.QUICK_MOVE && action != ContainerInput.SWAP) {
             return List.of();
         }
@@ -323,10 +346,10 @@ public abstract class Container {
             return List.of();
         }
 
-        if (recipe.consumedSlots().isEmpty()) {
+        if ((recipeId != -1 && recipe.networkId() != recipeId) || recipe.consumedSlots().isEmpty()) {
             return List.of();
         }
-        int maxCrafts = 255;
+        int maxCrafts = limit;
         boolean hasRemainder = false;
         for (CraftingRecipeStorage.ConsumedSlot consumed : recipe.consumedSlots()) {
             if (consumed.count() <= 0) {
@@ -355,7 +378,14 @@ public abstract class Container {
         } else {
             destination = null;
             final int craftLimit = hasRemainder ? 1 : maxCrafts;
-            crafts = Math.min(craftLimit, this.inventoryCapacity(output, inventory) / output.amount());
+            // Bedrock's temporary result slot holds one stack, even with multiple destinations.
+            final int requested = Math.min(craftLimit, this.inventoryCapacity(output, inventory) / output.amount());
+            crafts = Math.min(requested, this.maxStackSize(output) / output.amount());
+            if (crafts > 0 && requested > crafts) {
+                this.batchRequest = requestId;
+                this.batchRecipe = recipe.networkId();
+                this.remainingCrafts = requested - crafts;
+            }
             if (crafts <= 0) {
                 return List.of();
             }
@@ -426,8 +456,13 @@ public abstract class Container {
             }
             hud.setPredictedItem(consumed.slot(), this.markModified(remaining, requestId));
         }
-        hud.setPredictedItem(50, BedrockItem.empty());
+        this.updateCraftingOutput(tracker);
         return actions;
+    }
+
+    // Java reverse quick-move scans hotbar 8..0, then main inventory 35..9.
+    static int reverseInventorySlot(final int index, final int size) {
+        return index < 9 ? 8 - index : size - 1 - (index - 9);
     }
 
     private void addCraftOutputToInventory(final List<InventoryStackRequest.Action> actions, final InventoryContainer inventory,
@@ -435,7 +470,7 @@ public abstract class Container {
         int remaining = totalAmount;
         for (int pass = 0; pass < 2; pass++) {
             for (int index = 0; index < inventory.size() && remaining > 0; index++) {
-                final int slot = index < inventory.size() - 9 ? index + 9 : index - (inventory.size() - 9);
+                final int slot = reverseInventorySlot(index, inventory.size());
                 final BedrockItem item = inventory.getItem(slot);
                 if (pass == 0 && (item.isEmpty() || item.isDifferent(output) || item.amount() >= this.maxStackSize(output))) {
                     continue;
@@ -682,11 +717,8 @@ public abstract class Container {
                 }
             }
         } else if (source.container() == this) {
-            for (int slot = 9; slot < inventory.size(); slot++) {
-                destinations.add(new SlotRef(inventory, slot));
-            }
-            for (int slot = 0; slot < 9; slot++) {
-                destinations.add(new SlotRef(inventory, slot));
+            for (int index = 0; index < inventory.size(); index++) {
+                destinations.add(new SlotRef(inventory, reverseInventorySlot(index, inventory.size())));
             }
         } else {
             for (int slot = 0; slot < this.size(); slot++) {
@@ -828,7 +860,7 @@ public abstract class Container {
                                           final ContainerInput action, final byte button, final int crafts) {
         final BedrockItem[] simulatedInventory = inventory.getItems();
         if (action == ContainerInput.QUICK_MOVE) {
-            if (this.addToInventory(simulatedInventory, output, crafts * output.amount()) < crafts * output.amount()) {
+            if (this.addToInventory(simulatedInventory, output, crafts * output.amount(), true) < crafts * output.amount()) {
                 return false;
             }
         } else if (action == ContainerInput.SWAP) {
@@ -849,18 +881,18 @@ public abstract class Container {
             } else if (!remaining.isDifferent(remainder)) {
                 remainderAmount -= Math.min(remainderAmount, this.maxStackSize(remainder) - remaining.amount());
             }
-            if (remainderAmount > 0 && this.addToInventory(simulatedInventory, remainder, remainderAmount) < remainderAmount) {
+            if (remainderAmount > 0 && this.addToInventory(simulatedInventory, remainder, remainderAmount, false) < remainderAmount) {
                 return false;
             }
         }
         return true;
     }
 
-    private int addToInventory(final BedrockItem[] inventory, final BedrockItem item, final int totalAmount) {
+    private int addToInventory(final BedrockItem[] inventory, final BedrockItem item, final int totalAmount, final boolean reverse) {
         int remaining = totalAmount;
         for (int pass = 0; pass < 2; pass++) {
             for (int index = 0; index < inventory.length && remaining > 0; index++) {
-                final int slot = index < inventory.length - 9 ? index + 9 : index - (inventory.length - 9);
+                final int slot = reverse ? reverseInventorySlot(index, inventory.length) : index < inventory.length - 9 ? index + 9 : index - (inventory.length - 9);
                 final BedrockItem target = inventory[slot];
                 if (pass == 0 && (target.isEmpty() || target.isDifferent(item) || target.amount() >= this.maxStackSize(item))) {
                     continue;

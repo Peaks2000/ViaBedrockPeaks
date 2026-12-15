@@ -220,6 +220,12 @@ public final class WorldEffectPackets {
             final long entityUniqueId = wrapper.read(BedrockTypes.LONG_LE); // entity unique id
             wrapper.read(BedrockTypes.OPTIONAL_POSITION_3F); // fire at position
 
+            if (("door.open".equals(soundEvent) || "door.close".equals(soundEvent)) && !isGlobal
+                && (entityUniqueId == -1L || entityUniqueId == 0L || entityUniqueId == wrapper.user().get(EntityTracker.class).getClientPlayer().uniqueId())
+                && wrapper.user().get(BlockPlacementPredictionTracker.class).consumeDoor(levelEventBlockPosition(position), System.nanoTime())) {
+                wrapper.cancel();
+                return;
+            }
             if (shouldSuppressLocalBlockPlaceSound(
                     soundEvent, entityUniqueId, wrapper.user().get(EntityTracker.class).getClientPlayer().uniqueId(),
                     levelEventBlockPosition(position), wrapper.user().get(BlockPlacementPredictionTracker.class),

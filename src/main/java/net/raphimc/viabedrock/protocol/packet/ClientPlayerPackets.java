@@ -860,6 +860,13 @@ public final class ClientPlayerPackets {
                 wrapper.cancel();
             }
 
+            if (blockBreakingInfo != null && gameSession.isBlockBreakingServerAuthoritative()
+                && clientPlayer.authInputBlockActions().isEmpty()) {
+                // A held Java mining swing continues the active target until release or STOP.
+                clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(
+                    PlayerActionType.ContinueDestroyBlock, blockBreakingInfo.position(), blockBreakingInfo.direction().ordinal()
+                ));
+            }
             if (swingHandling.sendCrackBlock()) {
                 clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(
                     PlayerActionType.CrackBlock, blockBreakingInfo.position(), blockBreakingInfo.direction().ordinal()

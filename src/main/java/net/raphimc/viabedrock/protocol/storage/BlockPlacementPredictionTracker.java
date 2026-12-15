@@ -42,6 +42,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     private final Deque<PendingPlacement> pendingPlacements = new ArrayDeque<>();
     private final Deque<RecentBlockSound> recentPlacementSounds = new ArrayDeque<>();
     private final Deque<RecentBlockSound> recentBreakSounds = new ArrayDeque<>();
+    private final Deque<RecentBlockSound> doorSounds = new ArrayDeque<>();
     private int highestRequestedAcknowledgement;
     private int lastSentAcknowledgement;
 
@@ -233,7 +234,16 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         return this.consumeSound(this.recentBreakSounds, position, nowNanos);
     }
 
+    public void rememberDoor(final BlockPosition position, final int offset, final long now) {
+        this.rememberSound(this.doorSounds, position, new BlockPosition(position.x(), position.y() + offset, position.z()), now);
+    }
+
+    public boolean consumeDoor(final BlockPosition position, final long now) {
+        return this.consumeSound(this.doorSounds, position, now);
+    }
+
     public void clearPredictionsForDimensionChange() {
+        this.doorSounds.clear();
         this.recentPlacementSounds.clear();
         this.recentBreakSounds.clear();
         for (PendingPlacement pending : this.pendingPlacements) {
