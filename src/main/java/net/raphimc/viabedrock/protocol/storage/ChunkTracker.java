@@ -91,7 +91,7 @@ public class ChunkTracker extends StoredObject {
     private final Long2ObjectMap<BedrockChunk> chunks = new Long2ObjectOpenHashMap<>();
     private final Set<Long> dirtyChunks = new LinkedHashSet<>();
 
-    private final Long2ObjectMap<int[][]> javaBlockStateCache = new Long2ObjectOpenHashMap<>(); // chunk key -> per section java block states
+    private final Long2ObjectMap<byte[][]> lightStateCache = new Long2ObjectOpenHashMap<>(); // chunk key -> packed light values per section
     private final Long2ObjectMap<ChunkLight> chunkLight = new Long2ObjectOpenHashMap<>(); // Only chunks sent to the client have cached light
     private final LongSet lightDirtyChunks = new LongOpenHashSet();
     private final LongSet pendingLightComputations = new LongOpenHashSet();
@@ -185,7 +185,7 @@ public class ChunkTracker extends StoredObject {
         this.customBlockDisplays.replaceChunk(chunkKey, Map.of());
         this.chunks.remove(chunkKey);
         this.dirtyChunks.remove(chunkKey);
-        this.javaBlockStateCache.remove(chunkKey);
+        this.lightStateCache.remove(chunkKey);
         this.chunkLight.remove(chunkKey);
         this.lightDirtyChunks.remove(chunkKey);
         this.lightVersions.remove(chunkKey);
@@ -530,7 +530,7 @@ public class ChunkTracker extends StoredObject {
         }
 
         final int sectionIndex = subChunkY + Math.abs(this.minY >> 4);
-        this.invalidateJavaBlockStates(chunkX, subChunkY, chunkZ);
+        this.invalidateLightStates(chunkX, subChunkY, chunkZ);
         if (this.refreshSubChunks.remove(position)) {
             final BedrockChunkSection replacement = this.handleBlockPalette(other);
             replacement.applyPendingBlockUpdates(this.bedrockAirId());
@@ -584,7 +584,7 @@ public class ChunkTracker extends StoredObject {
         }
 
         if (prevBlockState != blockState || CustomBlockTags.BED.equals(tag)) {
-            this.invalidateJavaBlockStates(blockPosition.x() >> 4, blockPosition.y() >> 4, blockPosition.z() >> 4);
+            this.invalidateLightStates(blockPosition.x() >> 4, blockPosition.y() >> 4, blockPosition.z() >> 4);
             final int chunkX = blockPosition.x() >> 4;
             final int chunkZ = blockPosition.z() >> 4;
             final long chunkKey = ChunkPosition.chunkKey(chunkX, chunkZ);
@@ -786,17 +786,16 @@ public class ChunkTracker extends StoredObject {
     }
 
     private ChunkLight computeChunkLight(final int chunkX, final int chunkZ) {
-        final int[][] states = this.snapshotChunkStates(this.chunks.get(ChunkPosition.chunkKey(chunkX, chunkZ)));
-        return LightEngine.computeIsolatedLight(states, this.worldHeight >> 4, this.skyLight,
-            BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity());
+        final byte[][] states = this.snapshotChunkStates(this.chunks.get(ChunkPosition.chunkKey(chunkX, chunkZ)));
+        return LightEngine.computeIsolatedLight(states, this.worldHeight >> 4, this.skyLight);
     }
 
     /**
      * Copies the section references on the event loop. Each built section array is immutable, so
      * workers can read this snapshot while later subchunk merges replace cached sections.
      */
-    private int[][][] snapshotRegionStates(final int chunkX, final int chunkZ) {
-        final int[][][] regionStates = new int[9][][];
+    private byte[][][] snapshotRegionStates(final int chunkX, final int chunkZ) {
+        final byte[][][] regionStates = new byte[9][][];
         for (int dz = -1; dz <= 1; dz++) {
             for (int dx = -1; dx <= 1; dx++) {
                 final BedrockChunk neighbor = this.chunks.get(ChunkPosition.chunkKey(chunkX + dx, chunkZ + dz));
@@ -811,10 +810,13 @@ public class ChunkTracker extends StoredObject {
         return regionStates;
     }
 
-    private int[][] snapshotChunkStates(final BedrockChunk chunk) {
-        final int[][] states = this.getJavaBlockStates(chunk);
+    private byte[][] snapshotChunkStates(final BedrockChunk chunk) {
+        final long key = ChunkPosition.chunkKey(chunk.getX(), chunk.getZ());
+        final byte[][] states = this.lightStateCache.computeIfAbsent(key, ignored -> new byte[this.worldHeight >> 4][]);
         for (int sectionIndex = 0; sectionIndex < states.length; sectionIndex++) {
-            this.getJavaBlockStates(chunk, sectionIndex);
+            if (states[sectionIndex] == null) {
+                states[sectionIndex] = this.buildLightStates(chunk.getSections()[sectionIndex]);
+            }
         }
         return states.clone();
     }
@@ -823,14 +825,13 @@ public class ChunkTracker extends StoredObject {
         final ChunkPosition position = new ChunkPosition(chunkKey);
         final BedrockChunk chunk = this.chunks.get(chunkKey);
         final long version = this.lightVersions.getOrDefault(chunkKey, 0L);
-        final int[][][] regionStates = this.snapshotRegionStates(position.chunkX(), position.chunkZ());
+        final byte[][][] regionStates = this.snapshotRegionStates(position.chunkX(), position.chunkZ());
         this.pendingLightComputations.add(chunkKey);
         LIGHT_EXECUTOR.execute(() -> {
             ChunkLight light = null;
             Throwable failure = null;
             try {
-                light = LightEngine.computeCenterLight(regionStates, this.worldHeight >> 4, this.skyLight,
-                    BedrockProtocol.MAPPINGS.getJavaBlockLightEmission(), BedrockProtocol.MAPPINGS.getJavaBlockOpacity());
+                light = LightEngine.computeCenterLight(regionStates, this.worldHeight >> 4, this.skyLight);
             } catch (final Throwable e) {
                 failure = e;
             } finally {
@@ -872,40 +873,35 @@ public class ChunkTracker extends StoredObject {
         });
     }
 
-    private int[][] getJavaBlockStates(final BedrockChunk chunk) {
-        return this.javaBlockStateCache.computeIfAbsent(ChunkPosition.chunkKey(chunk.getX(), chunk.getZ()), key -> new int[this.worldHeight >> 4][]);
-    }
-
-    private int[] getJavaBlockStates(final BedrockChunk chunk, final int sectionIndex) {
-        final int[][] chunkStates = this.getJavaBlockStates(chunk);
-        int[] states = chunkStates[sectionIndex];
-        if (states == null) {
-            states = chunkStates[sectionIndex] = this.buildLightStates(chunk.getSections()[sectionIndex]);
-        }
-        return states;
-    }
-
     /**
-     * Converts the Bedrock block states into Java block states or custom light overrides, indexed with
+     * Converts the Bedrock block states into packed emission and opacity, indexed with
      * {@code y * 256 | z * 16 | x}. A single entry represents a uniform section.
      */
-    private int[] buildLightStates(final BedrockChunkSection section) {
+    private byte[] buildLightStates(final BedrockChunkSection section) {
+        final byte[] emission = BedrockProtocol.MAPPINGS.getJavaBlockLightEmission();
+        final byte[] opacity = BedrockProtocol.MAPPINGS.getJavaBlockOpacity();
         final List<DataPalette> blockPalettes = section.palettes(PaletteType.BLOCKS);
         if (blockPalettes.isEmpty()) {
-            return new int[]{ProtocolConstants.JAVA_AIR_ID};
+            return new byte[]{LightEngine.packLight(ProtocolConstants.JAVA_AIR_ID, emission, opacity)};
         }
 
         final BlockStateRewriter blockStateRewriter = this.user().get(BlockStateRewriter.class);
         final DataPalette layer0 = blockPalettes.get(0);
-        final int[] entryLightStates = new int[layer0.size()];
+        final byte[] entryLightStates = new byte[layer0.size()];
+        boolean uniform = true;
         for (int i = 0; i < entryLightStates.length; i++) {
-            entryLightStates[i] = blockStateRewriter.lightState(layer0.idByIndex(i));
+            entryLightStates[i] = LightEngine.packLight(blockStateRewriter.lightState(layer0.idByIndex(i)), emission, opacity);
+            uniform &= entryLightStates[i] == entryLightStates[0];
         }
         if (entryLightStates.length == 1) {
             return entryLightStates;
         }
 
-        final int[] states = new int[ChunkSection.SIZE];
+        if (uniform) {
+            return new byte[]{entryLightStates[0]};
+        }
+
+        final byte[] states = new byte[ChunkSection.SIZE];
         for (int y = 0; y < 16; y++) {
             for (int z = 0; z < 16; z++) {
                 for (int x = 0; x < 16; x++) {
@@ -916,8 +912,8 @@ public class ChunkTracker extends StoredObject {
         return states;
     }
 
-    private void invalidateJavaBlockStates(final int chunkX, final int subChunkY, final int chunkZ) {
-        final int[][] chunkStates = this.javaBlockStateCache.get(ChunkPosition.chunkKey(chunkX, chunkZ));
+    private void invalidateLightStates(final int chunkX, final int subChunkY, final int chunkZ) {
+        final byte[][] chunkStates = this.lightStateCache.get(ChunkPosition.chunkKey(chunkX, chunkZ));
         if (chunkStates == null) {
             return;
         }

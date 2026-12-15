@@ -57,12 +57,31 @@ public final class LightEngine {
         return -1 - ((emission << 4) | opacity);
     }
 
-    private static byte emission(final int state, final byte[] table) {
-        return state >= 0 ? table[state] : (byte) ((-1 - state) >>> 4);
+    /** Both values are in [0, 15]. Store emission in the high nibble and opacity in the low one. */
+    public static byte packLight(final int state, final byte[] emissionTable, final byte[] opacityTable) {
+        return state < 0 ? (byte) (-1 - state) : (byte) ((emissionTable[state] << 4) | opacityTable[state]);
     }
 
-    private static byte opacity(final int state, final byte[] table) {
-        return state >= 0 ? table[state] : (byte) ((-1 - state) & 15);
+    private static byte[][][] packRegion(final int[][][] region, final byte[] emissionTable, final byte[] opacityTable) {
+        final byte[][][] packed = new byte[region.length][][];
+        for (int chunk = 0; chunk < region.length; chunk++) {
+            if (region[chunk] == null) {
+                continue;
+            }
+            packed[chunk] = new byte[region[chunk].length][];
+            for (int section = 0; section < region[chunk].length; section++) {
+                final int[] states = region[chunk][section];
+                if (states == null) {
+                    continue;
+                }
+                final byte[] values = new byte[states.length];
+                for (int i = 0; i < states.length; i++) {
+                    values[i] = packLight(states[i], emissionTable, opacityTable);
+                }
+                packed[chunk][section] = values;
+            }
+        }
+        return packed;
     }
 
     /**
@@ -82,23 +101,30 @@ public final class LightEngine {
      * @return The light data of all loaded chunks of the region; {@code null} for unloaded chunks
      */
     public static ChunkLight[] computeRegionLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight, final byte[] emissionTable, final byte[] opacityTable) {
-        return REGION.compute(regionStates, sectionCount, skyLight, emissionTable, opacityTable, false);
+        return REGION.compute(packRegion(regionStates, emissionTable, opacityTable), sectionCount, skyLight, false);
     }
 
     /** Propagate across all neighbors, but pack only the chunk that will actually be sent. */
     public static ChunkLight computeCenterLight(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
                                                 final byte[] emissionTable, final byte[] opacityTable) {
-        return REGION.compute(regionStates, sectionCount, skyLight, emissionTable, opacityTable, true)[4];
+        return computeCenterLight(packRegion(regionStates, emissionTable, opacityTable), sectionCount, skyLight);
     }
 
     /** Initial chunk packets have no neighbors. The region boundary blocks light just like absent chunks. */
     public static ChunkLight computeIsolatedLight(final int[][] states, final int sectionCount, final boolean skyLight,
                                                   final byte[] emissionTable, final byte[] opacityTable) {
-        return SINGLE.compute(new int[][][]{states}, sectionCount, skyLight, emissionTable, opacityTable, false)[0];
+        return SINGLE.compute(packRegion(new int[][][]{states}, emissionTable, opacityTable), sectionCount, skyLight, false)[0];
     }
 
-    private ChunkLight[] compute(final int[][][] regionStates, final int sectionCount, final boolean skyLight,
-                                 final byte[] emissionTable, final byte[] opacityTable, final boolean centerOnly) {
+    public static ChunkLight computeCenterLight(final byte[][][] regionStates, final int sectionCount, final boolean skyLight) {
+        return REGION.compute(regionStates, sectionCount, skyLight, true)[4];
+    }
+
+    public static ChunkLight computeIsolatedLight(final byte[][] states, final int sectionCount, final boolean skyLight) {
+        return SINGLE.compute(new byte[][][]{states}, sectionCount, skyLight, false)[0];
+    }
+
+    private ChunkLight[] compute(final byte[][][] regionStates, final int sectionCount, final boolean skyLight, final boolean centerOnly) {
         if (regionStates.length != this.chunksAcross * this.chunksAcross) {
             throw new IllegalArgumentException("Invalid number of chunks in light region");
         }
@@ -121,7 +147,7 @@ public final class LightEngine {
         }
         final int[] skyStart = new int[regionStates.length];
         Arrays.fill(skyStart, height);
-        this.fillRegion(regionStates, opacity, blockLightData, emissionTable, opacityTable, skyLightData, skyStart);
+        this.fillRegion(regionStates, opacity, blockLightData, skyLightData, skyStart);
 
         final IntQueue queue = work.queue;
         queue.clear();
@@ -160,12 +186,12 @@ public final class LightEngine {
     }
 
     /**
-     * Fills the opacity and emission arrays of the chunk region from the java block states.
+     * Fills the opacity and emission arrays of the chunk region from packed light values.
      */
-    private void fillRegion(final int[][][] regionStates, final byte[] opacity, final byte[] emission, final byte[] emissionTable, final byte[] opacityTable,
+    private void fillRegion(final byte[][][] regionStates, final byte[] opacity, final byte[] emission,
                             final byte[] skyLight, final int[] skyStart) {
         for (int chunkIndex = 0; chunkIndex < regionStates.length; chunkIndex++) {
-            final int[][] chunkStates = regionStates[chunkIndex];
+            final byte[][] chunkStates = regionStates[chunkIndex];
             if (chunkStates == null) {
                 continue;
             }
@@ -173,22 +199,22 @@ public final class LightEngine {
             final int baseX = (chunkIndex % this.chunksAcross) << 4;
             final int baseZ = (chunkIndex / this.chunksAcross) << 4;
             for (int sectionIndex = chunkStates.length - 1; sectionIndex >= 0; sectionIndex--) {
-                final int[] states = chunkStates[sectionIndex];
+                final byte[] states = chunkStates[sectionIndex];
                 if (states == null) {
                     continue;
                 }
 
-                final int javaId0 = states[0];
+                final int first = states[0];
                 boolean singleState = true;
                 for (int i = 1; i < states.length; i++) {
-                    if (states[i] != javaId0) {
+                    if (states[i] != first) {
                         singleState = false;
                         break;
                     }
                 }
                 if (singleState) { // Fast path for uniform sections, e.g. all air
-                    final byte opacityValue = opacity(javaId0, opacityTable);
-                    final byte emissionValue = emission(javaId0, emissionTable);
+                    final byte opacityValue = (byte) (first & 15);
+                    final byte emissionValue = (byte) ((first & 255) >>> 4);
                     // A contiguous run of clear sections at the top of a loaded chunk
                     // gets full sky light. Never skip across a missing or mixed section.
                     final boolean fullSky = skyLight != null && opacityValue == 0 && skyStart[chunkIndex] == (sectionIndex + 1) * 16;
@@ -218,9 +244,9 @@ public final class LightEngine {
                         final int regionIndex = layerBase + (baseZ + z) * this.width + baseX;
                         final int statesIndex = statesBase | (z << 4);
                         for (int x = 0; x < 16; x++) {
-                            final int stateId = states[statesIndex + x];
-                            opacity[regionIndex + x] = opacity(stateId, opacityTable);
-                            emission[regionIndex + x] = emission(stateId, emissionTable);
+                            final int value = states[statesIndex + x] & 255;
+                            opacity[regionIndex + x] = (byte) (value & 15);
+                            emission[regionIndex + x] = (byte) (value >>> 4);
                         }
                     }
                 }
