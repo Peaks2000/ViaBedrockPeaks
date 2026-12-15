@@ -509,6 +509,7 @@ public class ChunkTracker extends StoredObject {
         }
 
         final int sectionIndex = subChunkY + Math.abs(this.minY >> 4);
+        this.invalidateJavaBlockStates(chunkX, subChunkY, chunkZ);
         if (this.refreshSubChunks.remove(position)) {
             final BedrockChunkSection replacement = this.handleBlockPalette(other);
             replacement.applyPendingBlockUpdates(this.bedrockAirId());
@@ -522,7 +523,6 @@ public class ChunkTracker extends StoredObject {
         final BedrockChunkSection section = chunk.getSections()[sectionIndex];
         section.mergeWith(this.handleBlockPalette(other));
         section.applyPendingBlockUpdates(this.bedrockAirId());
-        this.invalidateJavaBlockStates(chunkX, subChunkY, chunkZ);
         blockEntities.forEach(blockEntity -> chunk.removeBlockEntityAt(blockEntity.position()));
         chunk.blockEntities().addAll(blockEntities);
         return true;
