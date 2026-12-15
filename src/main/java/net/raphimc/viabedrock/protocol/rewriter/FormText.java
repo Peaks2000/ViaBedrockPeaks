@@ -98,6 +98,29 @@ public final class FormText {
         return label.isEmpty() ? "Game Selector" : label;
     }
 
+    /** Bedrock layouts pad fields with tabs. Java renders each one as a visible control glyph. */
+    public static String buttonLabel(final String text) {
+        if (text.indexOf('\t') < 0) {
+            return text;
+        }
+        final StringBuilder label = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); ) {
+            if (text.charAt(i) != '\t') {
+                label.append(text.charAt(i++));
+                continue;
+            }
+            final int start = i;
+            while (i < text.length() && text.charAt(i) == '\t') {
+                i++;
+            }
+            if (start > 0 && i < text.length() && !Character.isWhitespace(text.charAt(start - 1))
+                    && !Character.isWhitespace(text.charAt(i))) {
+                label.append(i - start > 1 ? " · " : " ");
+            }
+        }
+        return label.toString().strip();
+    }
+
     public static String selectorButton(final String text) {
         final Matcher marker = SELECTOR_MARKER.matcher(text);
         final String label = marker.replaceAll("");

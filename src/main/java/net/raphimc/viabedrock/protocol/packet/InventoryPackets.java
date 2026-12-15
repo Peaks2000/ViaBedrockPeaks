@@ -655,10 +655,10 @@ public final class InventoryPackets {
                 addTextToDialog(wrapper.user(), actionDialog, modalForm.getText());
                 final CompoundTag button1Additions = new CompoundTag();
                 button1Additions.putInt("button_id", 0);
-                actionDialog.getActions().add(new ActionButton(TextUtil.stringToTextComponent(modalForm.getButton1()), DIALOG_BUTTON_WIDTH, new CustomAllAction(responseIdentifier, button1Additions)));
+                actionDialog.getActions().add(new ActionButton(TextUtil.stringToTextComponent(FormText.buttonLabel(modalForm.getButton1())), DIALOG_BUTTON_WIDTH, new CustomAllAction(responseIdentifier, button1Additions)));
                 final CompoundTag button2Additions = new CompoundTag();
                 button2Additions.putInt("button_id", 1);
-                actionDialog.getActions().add(new ActionButton(TextUtil.stringToTextComponent(modalForm.getButton2()), DIALOG_BUTTON_WIDTH, new CustomAllAction(responseIdentifier, button2Additions)));
+                actionDialog.getActions().add(new ActionButton(TextUtil.stringToTextComponent(FormText.buttonLabel(modalForm.getButton2())), DIALOG_BUTTON_WIDTH, new CustomAllAction(responseIdentifier, button2Additions)));
                 dialog = actionDialog;
             } else if (form instanceof ActionForm actionForm) {
                 if (actionForm.getElements().length == 0) { // Text only form
@@ -674,7 +674,7 @@ public final class InventoryPackets {
                         if (element instanceof ButtonFormElement button) {
                             final CompoundTag buttonAdditions = new CompoundTag();
                             buttonAdditions.putInt("button_id", buttonIndex);
-                            final String label = cubeCraftSelector ? FormText.selectorButton(button.getText()) : button.getText();
+                            final String label = FormText.buttonLabel(cubeCraftSelector ? FormText.selectorButton(button.getText()) : button.getText());
                             final TextComponent buttonText = TextUtil.stringToTextComponent(label);
                             actionDialog.getActions().add(new ActionButton(
                                 TextUtil.stringToTextComponent(label.replace("\n", " · ")), buttonText,
