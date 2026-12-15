@@ -199,7 +199,9 @@ public final class ClientPlayerPackets {
                     final ChunkTracker chunks = wrapper.user().get(ChunkTracker.class);
                     BlockPosition groundSupport = null;
                     int groundState = ProtocolConstants.JAVA_AIR_ID;
-                    if (onGround && !clientPlayer.isOnGround() && !clientPlayer.hasContinuousVerticalMovement()
+                    final boolean floorReplay = correction.replayed() && tick < clientPlayer.age()
+                        && MovementPredictionTracker.replaysThroughFloor(currentPosition, correction.position(), position, clientPlayer.eyeOffset());
+                    if ((onGround || floorReplay) && !clientPlayer.isOnGround() && !clientPlayer.hasContinuousVerticalMovement()
                         && MovementPredictionTracker.isBelowAuthoritativeGround(currentPosition, correction.position(), position)) {
                         final BlockPosition support = new BlockPosition(MathUtil.floor(correction.position().x()),
                             MathUtil.floor(position.y() - clientPlayer.eyeOffset() - 0.01F), MathUtil.floor(correction.position().z()));
@@ -242,7 +244,7 @@ public final class ClientPlayerPackets {
                     if (reconcileVerticalVelocity) {
                         relatives.remove(Relative.DELTA_Y);
                     }
-                    if (!onGround && !clientPlayer.hasContinuousVerticalMovement() && !clientPlayer.horizontalCollision()
+                    if (groundSupport == null && !onGround && !clientPlayer.hasContinuousVerticalMovement() && !clientPlayer.horizontalCollision()
                         && clientPlayer.takeExternalMotionCorrection(tick)) {
                         // The host is already airborne, even when the latest Java input still
                         // reports ground contact because the impulse arrived between ticks.

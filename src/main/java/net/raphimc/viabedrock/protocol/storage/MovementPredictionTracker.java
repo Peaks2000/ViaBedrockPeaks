@@ -106,6 +106,18 @@ public final class MovementPredictionTracker {
         }
     }
 
+    // A delayed fall can be replayed through the very floor on which the host stopped.
+    // Some corrections omit the ground bit. Require an exact block-top height, a
+    // downward replay and the same column; the caller also verifies solid support.
+    public static boolean replaysThroughFloor(final Position3f current, final Position3f replayed,
+                                               final Position3f host, final float eyeOffset) {
+        final float feet = host.y() - eyeOffset;
+        return Math.abs(feet - Math.round(feet)) < 0.001F
+            && current.y() < host.y() - 0.5F && replayed.y() < host.y() - 0.05F
+            && MathUtil.floor(host.x()) == MathUtil.floor(replayed.x())
+            && MathUtil.floor(host.z()) == MathUtil.floor(replayed.z());
+    }
+
     public static boolean isBelowAuthoritativeGround(final Position3f current, final Position3f replayed,
                                                       final Position3f authoritative) {
         final float dx = replayed.x() - authoritative.x();
