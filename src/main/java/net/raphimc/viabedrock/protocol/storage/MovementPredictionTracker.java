@@ -200,8 +200,18 @@ public final class MovementPredictionTracker {
             || (laterVerticalDescent && currentOnGround) || laterLanding
             || (laterNonAscendingPosition && verticalStabilizationInput) || newerTakeoff || newerGroundedStep);
 
+        // A late impulse can make the first airborne Java tick correspond to an ascent the
+        // host has already simulated. Replaying that same displacement doubles the knockback.
+        final boolean overlappingImpulse = currentTick == tick + 1 && this.lastTakeoffTick == currentTick
+            && this.pendingExternalMotionTick >= 0 && tick > this.pendingExternalMotionTick
+            && currentTick - this.pendingExternalMotionTick <= EXTERNAL_MOTION_RECONCILE_TICKS
+            && correctedSnapshot.onGround() && !authoritativeOnGround && !currentOnGround
+            && !collisionReplay && !continuousVerticalMovement && authoritativeVelocity.y() > CORRECTION_EPSILON
+            && authoritativePosition.y() > currentPosition.y() && laterMovement.y() > CORRECTION_EPSILON;
+        final Position3f replayDelta = overlappingImpulse ? authoritativePosition.subtract(currentPosition) : correctionDelta;
+
         this.snapshots.tailMap(tick, true).replaceAll((snapshotTick, snapshot) -> {
-            final Position3f position = snapshot.position().add(correctionDelta);
+            final Position3f position = snapshot.position().add(replayDelta);
             final Position3f replayed = snapshotTick == tick ? authoritativePosition : new Position3f(
                 preserveX ? snapshot.position().x() : stabilizeX ? authoritativePosition.x() : position.x(),
                 stabilizeVertical ? snapshot.position().y() : position.y(),
@@ -214,9 +224,9 @@ public final class MovementPredictionTracker {
         });
 
         final Position3f replayedPosition = new Position3f(
-            preserveX ? currentPosition.x() : stabilizeX ? authoritativePosition.x() : currentPosition.x() + correctionDelta.x(),
-            stabilizeVertical ? currentPosition.y() : currentPosition.y() + correctionDelta.y(),
-            preserveZ ? currentPosition.z() : stabilizeZ ? authoritativePosition.z() : currentPosition.z() + correctionDelta.z()
+            preserveX ? currentPosition.x() : stabilizeX ? authoritativePosition.x() : currentPosition.x() + replayDelta.x(),
+            stabilizeVertical ? currentPosition.y() : currentPosition.y() + replayDelta.y(),
+            preserveZ ? currentPosition.z() : stabilizeZ ? authoritativePosition.z() : currentPosition.z() + replayDelta.z()
         );
 
         // An older correction must not overwrite the current collision state. A correction

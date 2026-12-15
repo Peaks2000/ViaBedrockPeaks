@@ -211,6 +211,13 @@ public final class ClientPlayerPackets {
                             && !wrapper.user().get(BlockPlacementPredictionTracker.class).isPendingBreaking(support)) {
                             groundSupport = support;
                             groundState = supportState;
+                        } else if (supportState == ProtocolConstants.JAVA_AIR_ID && onGround
+                            && MovementPredictionTracker.replaysThroughFloor(currentPosition, correction.position(), position, clientPlayer.eyeOffset())
+                            && !wrapper.user().get(BlockPlacementPredictionTracker.class).isPendingBreaking(support)) {
+                            // Seat the player at the confirmed host height and reset fall speed while
+                            // awaiting terrain. Never send the stale air state as a replacement block.
+                            groundSupport = support;
+                            chunks.refreshMissingFloor(support, clientPlayer.age());
                         }
                     }
                     if (groundSupport == null && !correction.changesClientMovement(currentPosition, clientPlayer.isOnGround())) {
@@ -260,7 +267,7 @@ public final class ClientPlayerPackets {
                         correctedVelocity = new Position3f(correction.stopX() ? 0F : velocity.x(), velocity.y(),
                             correction.stopZ() ? 0F : velocity.z());
                     }
-                    if (groundSupport != null) {
+                    if (groundSupport != null && groundState != ProtocolConstants.JAVA_AIR_ID) {
                         // Restoring only the historical delta can leave Java under the floor and
                         // still falling. Resend the support before seating the player above it.
                         PacketFactory.sendJavaBlockUpdate(wrapper.user(), groundSupport, groundState);

@@ -111,6 +111,7 @@ public class ChunkTracker extends StoredObject {
     private final Set<SubChunkPosition> refreshSubChunks = new HashSet<>();
     private final BoundedDiagnosticLimiter invalidLayerWarningLimiter = new BoundedDiagnosticLimiter(MAX_INVALID_LAYER_WARNING_PAIRS);
 
+    private long nextFloorRefreshTick;
     private int centerX = 0;
     private int centerZ = 0;
     private int radius;
@@ -470,6 +471,20 @@ public class ChunkTracker extends StoredObject {
         if (this.queuedSubChunkRequests.add(position)) {
             this.subChunkRequests.add(position);
         }
+    }
+
+    public void refreshMissingFloor(final BlockPosition support, final long tick) {
+        if (tick < this.nextFloorRefreshTick) {
+            return;
+        }
+        final BedrockChunk chunk = this.getChunk(support.x() >> 4, support.z() >> 4);
+        if (chunk == null || !chunk.isRequestSubChunks() || !this.chunkLight.containsKey(ChunkPosition.chunkKey(chunk.getX(), chunk.getZ()))) {
+            return;
+        }
+        // A missing floor can generate a correction every few ticks. Request only the affected
+        // section and keep its existing collision data until the host supplies the replacement.
+        this.requestSubChunkRefreshAround(support, 0);
+        this.nextFloorRefreshTick = tick + 20;
     }
 
     public void requestSubChunkRefreshAround(final BlockPosition position, final int radius) {
