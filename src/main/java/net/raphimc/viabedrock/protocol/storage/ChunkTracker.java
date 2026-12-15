@@ -1100,7 +1100,7 @@ public class ChunkTracker extends StoredObject {
                 if (layer0.size() == 1) {
                     remappedBlockPalette.addId(layer0.idByIndex(0));
                 } else {
-                    this.transferPaletteData(layer0, remappedBlockPalette);
+                    transferPaletteData(layer0, remappedBlockPalette);
                 }
 
                 boolean hasBlockEntities = false;
@@ -1413,7 +1413,7 @@ public class ChunkTracker extends StoredObject {
         for (DataPalette palette : palettes) {
             if (palette instanceof BedrockBlockArray) {
                 final BedrockDataPalette newPalette = new BedrockDataPalette();
-                this.transferPaletteData(palette, newPalette);
+                transferPaletteData(palette, newPalette);
                 newPalette.replaceIds(legacyBlockState -> {
                     final int bedrockBlockState = blockStateRewriter.bedrockId(legacyBlockState);
                     if (bedrockBlockState != -1) {
@@ -1434,11 +1434,28 @@ public class ChunkTracker extends StoredObject {
      * @param source The source palette
      * @param target The target palette
      */
-    private void transferPaletteData(final DataPalette source, final DataPalette target) {
+    static void transferPaletteData(final DataPalette source, final DataPalette target) {
+        // Legacy block arrays expose raw IDs only. For indexed sections, resolve each source
+        // entry once through the target so duplicate IDs coalesce and unused entries stay out.
+        final int[] indices = source instanceof BedrockDataPalette ? new int[source.size()] : null;
+        if (indices != null) {
+            Arrays.fill(indices, -1);
+        }
         for (int x = 0; x < 16; x++) {
             for (int y = 0; y < 16; y++) {
                 for (int z = 0; z < 16; z++) {
-                    target.setIdAt(x, y, z, source.idAt(x, y, z));
+                    if (indices == null) {
+                        target.setIdAt(x, y, z, source.idAt(x, y, z));
+                        continue;
+                    }
+                    final int sourceIndex = source.paletteIndexAt(source.index(x, y, z));
+                    final int coordinate = target.index(x, y, z);
+                    if (indices[sourceIndex] == -1) {
+                        target.setIdAt(coordinate, source.idByIndex(sourceIndex));
+                        indices[sourceIndex] = target.paletteIndexAt(coordinate);
+                    } else {
+                        target.setPaletteIndexAt(coordinate, indices[sourceIndex]);
+                    }
                 }
             }
         }
