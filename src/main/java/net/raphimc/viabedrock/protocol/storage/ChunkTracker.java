@@ -410,19 +410,11 @@ public class ChunkTracker extends StoredObject {
     }
 
     public boolean isInUnloadedChunkSection(final Position3f playerPosition) {
-        final BlockPosition chunkSectionPosition = new BlockPosition((int) Math.floor(playerPosition.x()) >> 4, (int) Math.floor((playerPosition.y() - 1.62F)) >> 4, (int) Math.floor(playerPosition.z()) >> 4);
-        final ChunkPosition chunkPos = new ChunkPosition(chunkSectionPosition.x(), chunkSectionPosition.z());
-        if (!this.isChunkLoaded(chunkPos)) {
-            return true;
-        }
-        final BedrockChunkSection chunkSection = this.getChunkSection(chunkSectionPosition.x(), chunkSectionPosition.y(), chunkSectionPosition.z());
-        if (chunkSection == null) {
-            return false;
-        }
-        if (chunkSection.hasPendingBlockUpdates()) {
-            return true;
-        }
-        return this.dirtyChunks.contains(chunkPos.chunkKey());
+        final ChunkPosition chunkPos = new ChunkPosition((int) Math.floor(playerPosition.x()) >> 4, (int) Math.floor(playerPosition.z()) >> 4);
+        // The header and even the feet section can arrive well before Java has collision data.
+        // Initial light is stored only after LEVEL_CHUNK_WITH_LIGHT is sent and removed on unload.
+        // A queued refresh leaves the previous collision data available until it is replaced.
+        return !this.isChunkLoaded(chunkPos) || !this.chunkLight.containsKey(chunkPos.chunkKey());
     }
 
     public boolean isInLoadDistance(final int chunkX, final int chunkZ) {

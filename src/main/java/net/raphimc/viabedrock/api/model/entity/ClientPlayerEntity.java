@@ -324,6 +324,9 @@ public class ClientPlayerEntity extends PlayerEntity {
                 this.waitingForPositionSync = false;
             }
         } else {
+            if (this.pendingTeleportId == teleportId) {
+                this.waitingForPositionSync = false;
+            }
             this.serverSideTeleportConfirmed = true;
             if (!this.initiallySpawned) {
                 ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received teleport confirm for teleport id " + teleportId + " but player is not spawned yet");
@@ -771,7 +774,7 @@ public class ClientPlayerEntity extends PlayerEntity {
         }
         // Not spawned yet or respawning
         if (!this.initiallySpawned || this.dimensionChangeInfo != null) {
-            if (!this.position.equals(newPosition)) {
+            if (newPosition != null && !this.position.equals(newPosition)) {
                 this.sendPlayerPositionPacketToClient(Relative.NONE);
             }
             return false;
@@ -779,7 +782,7 @@ public class ClientPlayerEntity extends PlayerEntity {
         // Is in unloaded chunk
         if (chunkTracker.isInUnloadedChunkSection(this.position)) {
             this.wasInsideUnloadedChunk = true;
-            if (!this.position.equals(newPosition)) {
+            if (newPosition != null && !this.position.equals(newPosition)) {
                 this.waitingForPositionSync = true;
                 this.sendPlayerPositionPacketToClient(Relative.ROTATION);
             }
