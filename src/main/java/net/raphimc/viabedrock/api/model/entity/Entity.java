@@ -114,6 +114,7 @@ public class Entity {
     }
 
     public final void updateEntityData(final EntityData[] entityData, final List<EntityData> javaEntityData) {
+        ActorDataIds flagsToTranslate = null;
         for (EntityData data : entityData) {
             final ActorDataIds dataId = ActorDataIds.getByValue(data.id());
             if (dataId == null) {
@@ -126,10 +127,21 @@ public class Entity {
                 continue;
             }
             this.entityData.put(dataId, data);
+            // Both wire words update the same Java fields. Decode the final pair once
+            // so a packet cannot briefly combine new low bits with stale high bits.
+            if (dataId == ActorDataIds.RESERVED_0 || dataId == ActorDataIds.RESERVED_092) {
+                if (flagsToTranslate == null || dataId == ActorDataIds.RESERVED_0) {
+                    flagsToTranslate = dataId;
+                }
+                continue;
+            }
             if (!this.translateEntityData(dataId, data, javaEntityData)) {
                 // TODO: Log warning when entity data translation is fully implemented
                 // ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received unknown entity data: " + dataId + " for entity type: " + this.type);
             }
+        }
+        if (flagsToTranslate != null) {
+            this.translateEntityData(flagsToTranslate, this.entityData.get(flagsToTranslate), javaEntityData);
         }
         if (this instanceof PlayerEntity player) {
             player.updateSleepingPose(javaEntityData);
