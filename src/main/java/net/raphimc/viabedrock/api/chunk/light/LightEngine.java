@@ -18,6 +18,7 @@
 package net.raphimc.viabedrock.api.chunk.light;
 
 import java.util.Arrays;
+import java.util.concurrent.ArrayBlockingQueue;
 
 /**
  * Computes Minecraft style sky and block light for a chunk using the block data of the chunk and
@@ -39,6 +40,8 @@ public final class LightEngine {
     private static final int[][] DIRECTIONS = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
     private static final int DOWN = 2; // Index of the {0, -1, 0} direction in DIRECTIONS
 
+    // Share a bounded pool across connections. Each computation owns its buffers until packing finishes.
+    private final ArrayBlockingQueue<Buffers> buffers = new ArrayBlockingQueue<>(2);
     private final int chunksAcross;
     private final int width;
     private final int layerSize;
@@ -69,7 +72,8 @@ public final class LightEngine {
      * @param regionStates  Java block states or encoded Bedrock light overrides, indexed as
      *                      {@code [chunkIndex][sectionIndex][blockIndex]} where
      *                      {@code chunkIndex = (chunkZOffset + 1) * 3 + (chunkXOffset + 1)} and
-     *                      {@code blockIndex = y * 256 | z * 16 | x}. Chunks and sections that have
+     *                      {@code blockIndex = y * 256 | z * 16 | x}. A one-element section repeats the same state for all 4096 blocks.
+     *                      Chunks and sections that have
      *                      not been loaded are {@code null} and are treated as fully opaque.
      * @param sectionCount  The amount of chunk sections of a chunk column
      * @param skyLight      Whether the dimension has sky light
@@ -104,15 +108,23 @@ public final class LightEngine {
 
         final int height = sectionCount << 4;
         // Block index scheme: (y * this.width + z) * this.width + x
-        final byte[] opacity = new byte[this.width * this.width * height];
-        final byte[] blockLightData = new byte[opacity.length];
+        final int size = this.layerSize * height;
+        final Buffers cached = this.buffers.poll();
+        final Buffers work = cached != null && cached.opacity.length == size ? cached : new Buffers(size);
+        final byte[] opacity = work.opacity;
+        final byte[] blockLightData = work.block;
+        final byte[] skyLightData = skyLight ? work.skyLight() : null;
         Arrays.fill(opacity, (byte) 15); // Unloaded chunks are treated as fully opaque
-        final byte[] skyLightData = skyLight ? new byte[opacity.length] : null;
+        Arrays.fill(blockLightData, (byte) 0);
+        if (skyLight) {
+            Arrays.fill(skyLightData, (byte) 0);
+        }
         final int[] skyStart = new int[regionStates.length];
         Arrays.fill(skyStart, height);
         this.fillRegion(regionStates, opacity, blockLightData, emissionTable, opacityTable, skyLightData, skyStart);
 
-        final IntQueue queue = new IntQueue();
+        final IntQueue queue = work.queue;
+        queue.clear();
         if (skyLightData != null) {
             final short[] skyCutoff = new short[this.width * this.width]; // Topmost block of each column that is not fully sky lit
             Arrays.fill(skyCutoff, (short) -1);
@@ -135,10 +147,14 @@ public final class LightEngine {
             final int baseZ = (chunkIndex / this.chunksAcross) * 16;
             for (int sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
                 if (skyLightData != null) {
-                    light.setSkyLight(sectionIndex + 1, this.extractSection(skyLightData, baseX, baseZ, sectionIndex, height));
+                    light.setSkyLight(sectionIndex + 1, this.extractSection(skyLightData, baseX, baseZ, sectionIndex, work.packed));
                 }
-                light.setBlockLight(sectionIndex + 1, this.extractSection(blockLightData, baseX, baseZ, sectionIndex, height));
+                light.setBlockLight(sectionIndex + 1, this.extractSection(blockLightData, baseX, baseZ, sectionIndex, work.packed));
             }
+        }
+        // Do not retain oversized arrays from custom dimensions or unusually dense light sources.
+        if (height <= 384 && queue.array.length <= 65536) {
+            this.buffers.offer(work);
         }
         return results;
     }
@@ -366,44 +382,51 @@ public final class LightEngine {
      * {@code null} return value means the whole section is unlit; the shared full array is
      * returned for fully lit sections.
      */
-    private byte[] extractSection(final byte[] light, final int baseX, final int baseZ, final int sectionIndex, final int height) {
-        final byte[] data = new byte[LIGHT_LENGTH];
-        boolean allZero = true;
-        boolean allFifteen = true;
-
+    private byte[] extractSection(final byte[] light, final int baseX, final int baseZ, final int sectionIndex, final byte[] data) {
+        int combined = 0;
+        int common = 0xFF;
+        int output = 0;
         for (int y = 0; y < 16; y++) {
             final int layerBase = ((sectionIndex << 4) + y) * this.layerSize;
             for (int z = 0; z < 16; z++) {
-                int index = layerBase + (baseZ + z) * this.width + baseX;
-                for (int x = 0; x < 16; x++, index++) {
-                    final int level = light[index] & 0xFF;
-                    final int byteIndex = (y << 7) | (z << 3) | (x >> 1);
-                    if ((x & 1) == 0) {
-                        data[byteIndex] |= (byte) level;
-                    } else {
-                        data[byteIndex] |= (byte) (level << 4);
-                    }
-                    if (level != 0) {
-                        allZero = false;
-                    }
-                    if (level != 15) {
-                        allFifteen = false;
-                    }
+                final int row = layerBase + (baseZ + z) * this.width + baseX;
+                for (int x = 0; x < 16; x += 2) {
+                    final int pair = light[row + x] | (light[row + x + 1] << 4);
+                    data[output++] = (byte) pair;
+                    combined |= pair;
+                    common &= pair;
                 }
             }
         }
 
-        if (allZero) {
+        if (combined == 0) {
             return null;
         }
-        if (allFifteen) {
-            return ChunkLight.FULL;
-        }
-        return data;
+        return common == 0xFF ? ChunkLight.FULL : data.clone();
     }
 
     private static int pack(final int x, final int y, final int z) {
         return (y << 12) | (z << 6) | x;
+    }
+
+    private static final class Buffers {
+        private final byte[] opacity;
+        private final byte[] block;
+        private byte[] sky;
+        private final byte[] packed = new byte[LIGHT_LENGTH];
+        private final IntQueue queue = new IntQueue();
+
+        private Buffers(final int size) {
+            this.opacity = new byte[size];
+            this.block = new byte[size];
+        }
+
+        private byte[] skyLight() {
+            if (this.sky == null) {
+                this.sky = new byte[this.opacity.length];
+            }
+            return this.sky;
+        }
     }
 
     /**
