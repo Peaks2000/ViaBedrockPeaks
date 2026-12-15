@@ -404,13 +404,12 @@ public final class ClientPlayerPackets {
 
             switch (action) {
                 case STOP_SLEEPING -> clientPlayer.sendPlayerActionPacketToServer(PlayerActionType.StopSleeping);
-                case START_SPRINTING -> {
-                    clientPlayer.setSprinting(true);
-                    clientPlayer.addAuthInputData(PlayerAuthInputData.StartSprinting);
-                }
-                case STOP_SPRINTING -> {
-                    clientPlayer.setSprinting(false);
-                    clientPlayer.addAuthInputData(PlayerAuthInputData.StopSprinting);
+                case START_SPRINTING, STOP_SPRINTING -> {
+                    final boolean sprinting = action == PlayerCommandAction.START_SPRINTING;
+                    if (clientPlayer.isSprinting() != sprinting) {
+                        queueSprintChange(clientPlayer.authInputData(), sprinting);
+                        clientPlayer.setSprinting(sprinting);
+                    }
                 }
                 case START_FALL_FLYING -> {
                     clientPlayer.setGliding(true);
@@ -664,6 +663,7 @@ public final class ClientPlayerPackets {
                 : waterContact && !clientPlayer.isRiding() && clientPlayer.isSprinting()
                     && (clientPlayer.clientSwimming() || clientPlayer.isWaterAt(clientPlayer.position().y()));
             clientPlayer.updateMovementEnvironment(fluid != null && fluid.climbing(), waterContact);
+            clientPlayer.setLocalSwimStroke(fluid != null && fluid.surfaceStroke(clientPlayer.inputFlags()));
             if (swimming != clientPlayer.clientSwimming()) {
                 clientPlayer.setClientSwimming(swimming);
                 clientPlayer.addAuthInputData(swimming ? PlayerAuthInputData.StartSwimming : PlayerAuthInputData.StopSwimming);
@@ -923,6 +923,14 @@ public final class ClientPlayerPackets {
         return blockBreaking || pendingBreaking || heldMiningSwing
             ? new SwingHandling(false, blockBreaking && !serverAuthoritativeBreaking, false)
             : new SwingHandling(true, false, true);
+    }
+
+    // Multiple Java commands can precede one Bedrock tick. A reversal returns to the
+    // previously sent state, so neither edge belongs in this tick's input.
+    public static void queueSprintChange(final Set<PlayerAuthInputData> input, final boolean sprinting) {
+        if (!input.remove(sprinting ? PlayerAuthInputData.StopSprinting : PlayerAuthInputData.StartSprinting)) {
+            input.add(sprinting ? PlayerAuthInputData.StartSprinting : PlayerAuthInputData.StopSprinting);
+        }
     }
 
     /** Maps Java's vertical keys to the continuous Bedrock input flags for this tick. */

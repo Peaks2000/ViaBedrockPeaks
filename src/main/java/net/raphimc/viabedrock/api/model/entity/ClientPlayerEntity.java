@@ -98,6 +98,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private boolean cancelNextSwingPacket;
     private BlockBreakingInfo blockBreakingInfo;
     private boolean clientSwimming;
+    private boolean localSwimStroke;
     private boolean clientClimbing;
     private boolean clientWaterContact;
 
@@ -707,6 +708,14 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public BlockBreakingInfo blockBreakingInfo() {
         return this.blockBreakingInfo;
+    }
+
+    public void setLocalSwimStroke(final boolean active) {
+        this.localSwimStroke = active;
+    }
+
+    public boolean localSwimStroke() {
+        return this.localSwimStroke && this.sprinting && !this.isOnGround() && !this.isRiding() && !this.isDead();
     }
 
     public boolean clientSwimming() {

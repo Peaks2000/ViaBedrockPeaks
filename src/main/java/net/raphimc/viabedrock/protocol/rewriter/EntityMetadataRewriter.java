@@ -28,6 +28,7 @@ import com.viaversion.viaversion.api.minecraft.entitydata.EntityDataType;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.util.Key;
 import net.raphimc.viabedrock.ViaBedrock;
+import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
 import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.api.model.entity.LivingEntity;
 import net.raphimc.viabedrock.api.model.entity.properties.EntityProperty;
@@ -783,10 +784,12 @@ public final class EntityMetadataRewriter {
         if (bedrockFlags.contains(ActorFlags.RIDING)) {
             javaBitMask |= (1 << 2);
         }
-        if (bedrockFlags.contains(ActorFlags.SPRINTING)) {
+        // Delayed surface metadata can interrupt an active local stroke mid-tick.
+        final boolean stroke = entity instanceof ClientPlayerEntity player && player.localSwimStroke();
+        if (stroke || bedrockFlags.contains(ActorFlags.SPRINTING)) {
             javaBitMask |= (1 << 3);
         }
-        if (bedrockFlags.contains(ActorFlags.SWIMMING)) {
+        if (stroke || bedrockFlags.contains(ActorFlags.SWIMMING)) {
             javaBitMask |= (1 << 4);
         }
         if (bedrockFlags.contains(ActorFlags.INVISIBLE) || entity.hasLegacyModel() || isZeroScaleArmorStand(entity)) {
