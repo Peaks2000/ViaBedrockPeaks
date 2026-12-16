@@ -707,13 +707,25 @@ public abstract class Container {
         final List<SlotRef> destinations = new ArrayList<>();
         final InventoryContainer inventory = tracker.getInventoryContainer();
         if (this instanceof InventoryContainer) {
-            if (source.container() == inventory && source.slot() >= 9) {
+            // Only the player inventory auto-equips. Never replace occupied armour or
+            // divert shift-clicks from a chest or a mount into the player's equipment.
+            final int armorSlot = source.container() == inventory && sourceItem.amount() == 1
+                ? tracker.getArmorContainer().emptyEquipmentSlot(sourceItem)
+                : -1;
+            if (armorSlot >= 0) {
+                destinations.add(new SlotRef(tracker.getArmorContainer(), armorSlot));
+            } else if (source.container() == inventory && source.slot() >= 9) {
                 for (int slot = 0; slot < 9; slot++) {
                     destinations.add(new SlotRef(inventory, slot));
                 }
             } else {
                 for (int slot = 9; slot < inventory.size(); slot++) {
                     destinations.add(new SlotRef(inventory, slot));
+                }
+                if (source.container() == tracker.getArmorContainer()) {
+                    for (int slot = 0; slot < 9; slot++) {
+                        destinations.add(new SlotRef(inventory, slot));
+                    }
                 }
             }
         } else if (source.container() == this) {
