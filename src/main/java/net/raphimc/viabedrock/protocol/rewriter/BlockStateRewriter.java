@@ -49,6 +49,7 @@ public class BlockStateRewriter implements StorableObject {
         BlockState.fromString("geyser_custom:crying_obsidian"), BlockState.fromString("minecraft:crying_obsidian")
     );
 
+    private final Int2ObjectMap<VerticalPlant> verticalPlants = new Int2ObjectOpenHashMap<>();
     private final Int2IntMap lightOverrides = new Int2IntOpenHashMap();
     private final Int2IntMap blockStateIdMappings = new Int2IntOpenHashMap(); // Bedrock -> Java
     private final Int2IntMap legacyBlockStateIdMappings = new Int2IntOpenHashMap(); // Bedrock -> Bedrock
@@ -63,6 +64,13 @@ public class BlockStateRewriter implements StorableObject {
 
         final List<BedrockBlockState> bedrockBlockStates = this.getBedrockBlockStates(blockProperties);
         final Map<BlockState, Integer> javaBlockStates = BedrockProtocol.MAPPINGS.getJavaBlockStates();
+        final Map<String, VerticalPlant> plants = new HashMap<>();
+        for (final String name : List.of("kelp", "twisting_vines", "weeping_vines")) {
+            final Integer stem = javaBlockStates.get(BlockState.fromString("minecraft:" + name + "_plant"));
+            if (stem != null) {
+                plants.put("minecraft:" + name, new VerticalPlant(name.equals("weeping_vines") ? -1 : 1, stem));
+            }
+        }
         final Map<BlockState, BlockState> bedrockToJavaBlockStates = BedrockProtocol.MAPPINGS.getBedrockToJavaBlockStates();
         final Map<String, String> blockTags = BedrockProtocol.MAPPINGS.getBedrockCustomBlockTags();
         final Set<String> bedrockBlockIdentifiers = bedrockBlockStates.stream().map(BedrockBlockState::namespacedIdentifier).collect(Collectors.toSet());
@@ -174,6 +182,10 @@ public class BlockStateRewriter implements StorableObject {
             }
 
             this.blockStateMappings.put(bedrockBlockState, bedrockId);
+            final VerticalPlant plant = plants.get(bedrockBlockState.namespacedIdentifier());
+            if (plant != null) {
+                this.verticalPlants.put(bedrockId, plant);
+            }
             this.validBlockStates.computeIfAbsent(bedrockBlockState.namespacedIdentifier(), k -> new IntLinkedOpenHashSet()).add(bedrockId);
 
             if (blockTags.containsKey(bedrockBlockState.namespacedIdentifier())) {
@@ -275,9 +287,12 @@ public class BlockStateRewriter implements StorableObject {
         return this.lightOverrides.getOrDefault(bedrockId, Math.max(ProtocolConstants.JAVA_AIR_ID, this.javaId(bedrockId)));
     }
 
-    public boolean isKelp(final int bedrockBlockStateId) {
-        final BlockState state = this.blockState(bedrockBlockStateId);
-        return state != null && "minecraft:kelp".equals(state.namespacedIdentifier());
+    // All age variants share one descriptor per species. Only the growing end uses the age state.
+    public record VerticalPlant(int direction, int stem) {
+    }
+
+    public VerticalPlant verticalPlant(final int bedrockId) {
+        return this.verticalPlants.get(bedrockId);
     }
 
     public int doorNeighborOffset(final int bedrockId) {
@@ -314,10 +329,6 @@ public class BlockStateRewriter implements StorableObject {
         final BlockState lower = upper ? neighbor : state;
         final BlockState top = upper ? state : neighbor;
         return lower.withProperties(Map.of("half", upper ? "upper" : "lower", "hinge", top.properties().get("hinge")));
-    }
-
-    public int kelpPlantJavaId() {
-        return BedrockProtocol.MAPPINGS.getJavaBlockStates().getOrDefault(BlockState.fromString("minecraft:kelp_plant"), -1);
     }
 
     public int waterlog(final int javaBlockStateId) {

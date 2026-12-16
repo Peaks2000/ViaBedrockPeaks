@@ -111,8 +111,8 @@ public final class WorldPackets {
             wrapper.cancel();
             return;
         }
-        if (blockStateRewriter.isKelp(previousBlockState) != blockStateRewriter.isKelp(blockState)) {
-            chunkTracker.refreshKelpBelow(position);
+        if (blockStateRewriter.verticalPlant(previousBlockState) != blockStateRewriter.verticalPlant(blockState)) {
+            chunkTracker.refreshPlantNeighbors(position);
         }
         chunkTracker.updateCustomBlockDisplay(position);
 
@@ -446,7 +446,7 @@ public final class WorldPackets {
 
             final Map<BlockPosition, Integer> changedStates = new LinkedHashMap<>();
             final Map<BlockPosition, BlockEntity> blockEntities = new HashMap<>();
-            final Set<BlockPosition> kelpChanges = new HashSet<>();
+            final Set<BlockPosition> plantChanges = new HashSet<>();
             final Set<BlockPosition> doorUpdates = new HashSet<>();
             final BlockStateRewriter blockStateRewriter = wrapper.user().get(BlockStateRewriter.class);
             boolean predictionConfirmed = false;
@@ -471,8 +471,8 @@ public final class WorldPackets {
                         // momentarily restoring the block in Java before Bedrock confirms air.
                         continue;
                     }
-                    if (blockStateRewriter.isKelp(previousBlockState) != blockStateRewriter.isKelp(entry.blockState())) {
-                        kelpChanges.add(entry.position());
+                    if (blockStateRewriter.verticalPlant(previousBlockState) != blockStateRewriter.verticalPlant(entry.blockState())) {
+                        plantChanges.add(entry.position());
                     }
                     chunkTracker.updateCustomBlockDisplay(entry.position());
                     if (remappedBlock.value() != null) {
@@ -511,7 +511,7 @@ public final class WorldPackets {
                 multiBlockChange.write(Types.VAR_LONG_BLOCK_CHANGE_ARRAY, changes.toArray(new BlockChangeRecord[0])); // block change records
                 multiBlockChange.send(BedrockProtocol.class);
             }
-            kelpChanges.forEach(chunkTracker::refreshKelpBelow);
+            plantChanges.forEach(chunkTracker::refreshPlantNeighbors);
             for (Map.Entry<BlockPosition, BlockEntity> entry : blockEntities.entrySet()) {
                 PacketFactory.sendJavaBlockEntityData(wrapper.user(), entry.getKey(), entry.getValue());
             }

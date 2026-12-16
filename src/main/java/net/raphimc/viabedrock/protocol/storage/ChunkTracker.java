@@ -267,7 +267,7 @@ public class ChunkTracker extends StoredObject {
         final BlockStateRewriter rewriter = this.user().get(BlockStateRewriter.class);
         final int doorOffset = rewriter.doorNeighborOffset(visible);
         return doorOffset != 0 ? this.connectDoor(rewriter, blockPosition, visible, doorOffset, javaState)
-            : this.connectKelp(blockPosition, javaState);
+            : this.connectPlant(blockPosition, rewriter.verticalPlant(visible), javaState);
     }
 
     private CustomBlockModel customBlockModel(final BlockPosition position) {
@@ -312,19 +312,17 @@ public class ChunkTracker extends StoredObject {
         this.customBlockDisplays.update(position, model != null && !model.terrain() ? model : null);
     }
 
-    private int connectKelp(final BlockPosition position, final int javaState) {
-        final BlockStateRewriter rewriter = this.user().get(BlockStateRewriter.class);
-        final int current = visibleLayerBlockState(this.getBlockState(0, position), this.getBlockState(1, position), this.bedrockAirId());
-        if (!rewriter.isKelp(current)) {
-            return javaState;
+    private int connectPlant(final BlockPosition position, final BlockStateRewriter.VerticalPlant plant, final int tip) {
+        if (plant == null) {
+            return tip;
         }
-        final BlockPosition above = new BlockPosition(position.x(), position.y() + 1, position.z());
-        final int upper = visibleLayerBlockState(this.getBlockState(0, above), this.getBlockState(1, above), this.bedrockAirId());
-        if (!rewriter.isKelp(upper)) {
-            return javaState;
-        }
-        final int stem = rewriter.kelpPlantJavaId();
-        return stem != -1 ? stem : javaState;
+        final BlockPosition next = new BlockPosition(position.x(), position.y() + plant.direction(), position.z());
+        return this.plantAt(next) == plant ? plant.stem() : tip;
+    }
+
+    private BlockStateRewriter.VerticalPlant plantAt(final BlockPosition position) {
+        final int visible = visibleLayerBlockState(this.getBlockState(0, position), this.getBlockState(1, position), this.bedrockAirId());
+        return this.user().get(BlockStateRewriter.class).verticalPlant(visible);
     }
 
     private int connectDoor(final BlockStateRewriter rewriter, final BlockPosition position, final int id,
@@ -353,12 +351,16 @@ public class ChunkTracker extends StoredObject {
         }
     }
 
-    public void refreshKelpBelow(final BlockPosition changed) {
-        final BlockStateRewriter rewriter = this.user().get(BlockStateRewriter.class);
-        final BlockPosition below = new BlockPosition(changed.x(), changed.y() - 1, changed.z());
-        final int lower = visibleLayerBlockState(this.getBlockState(0, below), this.getBlockState(1, below), this.bedrockAirId());
-        if (rewriter.isKelp(lower) && !this.user().get(BlockPlacementPredictionTracker.class).isPendingBreaking(below)) {
-            PacketFactory.sendJavaBlockUpdate(this.user(), below, this.getJavaBlockState(below));
+    public void refreshPlantNeighbors(final BlockPosition changed) {
+        this.refreshPlantNeighbor(changed, 1);
+        this.refreshPlantNeighbor(changed, -1);
+    }
+
+    private void refreshPlantNeighbor(final BlockPosition changed, final int direction) {
+        final BlockPosition neighbor = new BlockPosition(changed.x(), changed.y() - direction, changed.z());
+        final BlockStateRewriter.VerticalPlant plant = this.plantAt(neighbor);
+        if (plant != null && plant.direction() == direction && !this.user().get(BlockPlacementPredictionTracker.class).isPendingBreaking(neighbor)) {
+            PacketFactory.sendJavaBlockUpdate(this.user(), neighbor, this.getJavaBlockState(neighbor));
         }
     }
 
@@ -1199,7 +1201,7 @@ public class ChunkTracker extends StoredObject {
                 if (blockPalettes.stream().anyMatch(palette -> {
                     for (int index = 0; index < palette.size(); index++) {
                         final int id = palette.idByIndex(index);
-                        if (blockStateRewriter.doorNeighborOffset(id) != 0 || blockStateRewriter.isKelp(id)
+                        if (blockStateRewriter.doorNeighborOffset(id) != 0 || blockStateRewriter.verticalPlant(id) != null
                             || this.customBlockModel(blockStateRewriter, id) != null) {
                             return true;
                         }
@@ -1210,17 +1212,18 @@ public class ChunkTracker extends StoredObject {
                     final int baseY = this.minY + (idx << 4);
                     final int baseX = chunk.getX() << 4;
                     final int baseZ = chunk.getZ() << 4;
-                    final int stem = blockStateRewriter.kelpPlantJavaId();
                     for (int y = 0; y < 16; y++) {
                         for (int z = 0; z < 16; z++) {
                             for (int x = 0; x < 16; x++) {
                                 final int visible = visibleLayerBlockState(layer0, layer1, x, y, z, airId);
-                                if (blockStateRewriter.isKelp(visible)) {
-                                    final boolean hasUpperKelp = y < 15
-                                        ? blockStateRewriter.isKelp(visibleLayerBlockState(layer0, layer1, x, y + 1, z, airId))
-                                        : this.connectKelp(new BlockPosition(baseX + x, baseY + y, baseZ + z), -1) == stem;
-                                    if (hasUpperKelp && stem != -1) {
-                                        remappedBlockPalette.setIdAt(x, y, z, stem);
+                                final BlockStateRewriter.VerticalPlant plant = blockStateRewriter.verticalPlant(visible);
+                                if (plant != null) {
+                                    final int nextY = y + plant.direction();
+                                    final BlockStateRewriter.VerticalPlant next = nextY >= 0 && nextY < 16
+                                        ? blockStateRewriter.verticalPlant(visibleLayerBlockState(layer0, layer1, x, nextY, z, airId))
+                                        : this.plantAt(new BlockPosition(baseX + x, baseY + nextY, baseZ + z));
+                                    if (next == plant) {
+                                        remappedBlockPalette.setIdAt(x, y, z, plant.stem());
                                     }
                                 } else if (visible != airId) {
                                     final int doorOffset = blockStateRewriter.doorNeighborOffset(visible);
