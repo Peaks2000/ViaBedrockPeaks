@@ -37,13 +37,17 @@ public final class HorseContainer extends Container {
         // Both editions put the saddle first and body equipment second.
         super(user, containerId, ContainerType.HORSE, null, null, 2);
 
-        // Use the server’s slot definitions even when both equipment slots are empty.
+        // Use the server's slot definitions even when both equipment slots are empty.
         final ListTag<CompoundTag> slots = equipment.getListTag("slots", CompoundTag.class);
-        if (slots == null) return;
+        if (slots == null) {
+            return;
+        }
         for (final CompoundTag slot : slots) {
             final int index = slot.getInt("slotNumber", -1);
             final ListTag<CompoundTag> accepted = slot.getListTag("acceptedItems", CompoundTag.class);
-            if (index < 0 || index >= this.size() || accepted == null) continue;
+            if (index < 0 || index >= this.size() || accepted == null) {
+                continue;
+            }
             for (final CompoundTag entry : accepted) {
                 final CompoundTag item = entry.getCompoundTag("slotItem");
                 if (item != null && item.getString("Name") != null) {
