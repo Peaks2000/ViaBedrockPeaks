@@ -34,6 +34,8 @@ public final class MovementPredictionTracker {
     private long lastTakeoffTick = -1;
     private long lastClimbingTick = -1;
     private long pendingExternalMotionTick = -1;
+    private long lastWaterContactTick = -1;
+    private long waterMotionArrivalTick = -1;
 
     public void reset(final long tick) {
         this.snapshots.clear();
@@ -42,6 +44,8 @@ public final class MovementPredictionTracker {
         this.lastTakeoffTick = -1;
         this.lastClimbingTick = -1;
         this.pendingExternalMotionTick = -1;
+        this.lastWaterContactTick = -1;
+        this.waterMotionArrivalTick = -1;
     }
 
     public boolean acceptsCorrection(final long tick, final long currentTick, final int rewindHistorySize) {
@@ -50,8 +54,13 @@ public final class MovementPredictionTracker {
     }
 
     public void noteExternalMotion(final long serverTick, final long currentTick) {
-        if (serverTick > 0L && serverTick <= currentTick && currentTick - serverTick <= EXTERNAL_MOTION_RECONCILE_TICKS) {
-            this.pendingExternalMotionTick = Math.max(this.pendingExternalMotionTick, serverTick);
+        this.noteExternalMotion(serverTick, currentTick, false);
+    }
+
+    public void noteExternalMotion(final long serverTick, final long currentTick, final boolean waterContact) {
+        if (serverTick > this.pendingExternalMotionTick && serverTick > 0L && serverTick <= currentTick && currentTick - serverTick <= EXTERNAL_MOTION_RECONCILE_TICKS) {
+            this.pendingExternalMotionTick = serverTick;
+            this.waterMotionArrivalTick = waterContact ? currentTick : -1L;
         }
     }
 
@@ -62,6 +71,15 @@ public final class MovementPredictionTracker {
         }
         this.pendingExternalMotionTick = -1L;
         return true;
+    }
+
+    public void recordWaterContact(final long tick) {
+        this.lastWaterContactTick = tick;
+    }
+
+    public boolean recentlyInWater(final long tick) {
+        // The impulse can arrive while Java is already bobbing above the surface.
+        return this.lastWaterContactTick >= 0 && tick >= this.lastWaterContactTick && tick - this.lastWaterContactTick <= 3;
     }
 
     public void recordClimbing(final long tick) {
@@ -196,7 +214,20 @@ public final class MovementPredictionTracker {
         // Preserve the newer height briefly while the host is still moving upward.
         final boolean recentlyExitedClimb = this.lastClimbingTick >= 0
             && currentTick - this.lastClimbingTick <= CLIMB_EXIT_TICKS && authoritativeVelocity.y() > CORRECTION_EPSILON;
-        final boolean stabilizeVertical = historical && (continuousVerticalMovement || recentlyExitedClimb
+        // The server has already simulated the hit in the corrected frame. A motion
+        // packet received later starts the same displacement again on the Java client.
+        final boolean aligned = laterMovement.x() * correctionDelta.x() + laterMovement.z() * correctionDelta.z() > CORRECTION_EPSILON;
+        // At the surface the server can stop the ascent while Java is still rising.
+        final boolean surfaceStop = authoritativeVelocity.y() == 0F && aligned
+            && laterMovement.x() * authoritativeVelocity.x() + laterMovement.z() * authoritativeVelocity.z() > CORRECTION_EPSILON;
+        final boolean waterImpulse = historical && this.pendingExternalMotionTick >= 0L
+            && tick > this.pendingExternalMotionTick && this.waterMotionArrivalTick >= this.pendingExternalMotionTick
+            && currentTick > this.waterMotionArrivalTick
+            && (tick <= this.waterMotionArrivalTick || aligned)
+            && currentTick - this.pendingExternalMotionTick <= EXTERNAL_MOTION_RECONCILE_TICKS
+            && !collisionReplay && !authoritativeOnGround && !currentOnGround
+            && (authoritativeVelocity.y() > CORRECTION_EPSILON || surfaceStop) && laterMovement.y() > CORRECTION_EPSILON;
+        final boolean stabilizeVertical = historical && !waterImpulse && (continuousVerticalMovement || recentlyExitedClimb
             || (laterVerticalDescent && currentOnGround) || laterLanding
             || (laterNonAscendingPosition && verticalStabilizationInput) || newerTakeoff || newerGroundedStep);
 
@@ -208,7 +239,7 @@ public final class MovementPredictionTracker {
             && correctedSnapshot.onGround() && !authoritativeOnGround && !currentOnGround
             && !collisionReplay && !continuousVerticalMovement && authoritativeVelocity.y() > CORRECTION_EPSILON
             && authoritativePosition.y() > currentPosition.y() && laterMovement.y() > CORRECTION_EPSILON;
-        final Position3f replayDelta = overlappingImpulse ? authoritativePosition.subtract(currentPosition) : correctionDelta;
+        final Position3f replayDelta = overlappingImpulse || waterImpulse ? authoritativePosition.subtract(currentPosition) : correctionDelta;
 
         this.snapshots.tailMap(tick, true).replaceAll((snapshotTick, snapshot) -> {
             final Position3f position = snapshot.position().add(replayDelta);
@@ -233,7 +264,7 @@ public final class MovementPredictionTracker {
         // for the current tick, however, carries the authoritative on-ground value for it.
         final boolean replayedOnGround = tick == currentTick ? authoritativeOnGround : currentOnGround;
         return new Correction(replayedPosition, replayedOnGround, true, stabilizeX && !preserveX,
-            stabilizeZ && !preserveZ, stabilizeVertical);
+            stabilizeZ && !preserveZ, stabilizeVertical, waterImpulse);
     }
 
     public VehicleMotion replayVehicleMotion(final long tick, final VehicleMotion authoritative) {
@@ -269,7 +300,12 @@ public final class MovementPredictionTracker {
     }
 
     public record Correction(Position3f position, boolean onGround, boolean replayed, boolean stopX, boolean stopZ,
-                             boolean preserveVertical) {
+                             boolean preserveVertical, boolean waterImpulse) {
+
+        public Correction(final Position3f position, final boolean onGround, final boolean replayed,
+                          final boolean stopX, final boolean stopZ, final boolean preserveVertical) {
+            this(position, onGround, replayed, stopX, stopZ, preserveVertical, false);
+        }
 
         /**
          * A sub-pixel horizontal adjustment can arrive between simulation and rendering.

@@ -216,7 +216,8 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     public void noteExternalMotion(final long serverTick) {
-        this.movementPredictions.noteExternalMotion(serverTick, this.age);
+        this.movementPredictions.noteExternalMotion(serverTick, this.age, this.clientWaterContact
+            || !this.isOnGround() && this.movementPredictions.recentlyInWater(this.age));
     }
 
     public boolean takeExternalMotionCorrection(final long correctionTick) {
@@ -407,6 +408,9 @@ public class ClientPlayerEntity extends PlayerEntity {
     public void updateMovementEnvironment(final boolean climbing, final boolean waterContact) {
         this.clientClimbing = climbing;
         this.clientWaterContact = waterContact;
+        if (waterContact) {
+            this.movementPredictions.recordWaterContact(this.age);
+        }
     }
 
     public boolean isWaterAt(final float y) {

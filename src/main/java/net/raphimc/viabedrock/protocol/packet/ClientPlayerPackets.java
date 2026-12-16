@@ -234,7 +234,8 @@ public final class ClientPlayerPackets {
                         wrapper.cancel();
                         return;
                     }
-                    final boolean externalMotion = groundSupport == null && !onGround && !clientPlayer.hasContinuousVerticalMovement()
+                    final boolean externalMotion = groundSupport == null && !onGround
+                        && (correction.waterImpulse() || !clientPlayer.hasContinuousVerticalMovement())
                         && !clientPlayer.horizontalCollision() && clientPlayer.takeExternalMotionCorrection(tick);
                     if (groundSupport == null && !externalMotion && !clientPlayer.horizontalCollision()
                         && correction.isMinorHorizontalAdjustment(currentPosition, clientPlayer.isOnGround())) {
