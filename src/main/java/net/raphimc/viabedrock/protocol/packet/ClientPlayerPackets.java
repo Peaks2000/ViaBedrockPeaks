@@ -86,6 +86,24 @@ public final class ClientPlayerPackets {
         clientPlayer.setAbilities(clientPlayer.abilities());
     };
 
+    static void sendJavaRespawn(final PacketWrapper source, final ClientPlayerEntity clientPlayer) {
+        final GameSessionStorage session = source.user().get(GameSessionStorage.class);
+        final ChunkTracker chunks = source.user().get(ChunkTracker.class);
+        final PacketWrapper respawn = PacketWrapper.create(ClientboundPackets26_4.RESPAWN, source.user());
+        PacketFactory.writeJavaSpawnInfo(respawn, chunks.getDimension(), clientPlayer.javaGameMode(), session.isFlatGenerator());
+        respawn.write(Types.BYTE, (byte) (RespawnKeepFlag.ATTRIBUTE_MODIFIERS.getBit() | RespawnKeepFlag.ENTITY_DATA.getBit()));
+        respawn.send(BedrockProtocol.class);
+        clientPlayer.sendAttribute("minecraft:health");
+        clientPlayer.setAbilities(clientPlayer.abilities());
+        PacketFactory.sendJavaGameEvent(source.user(), GameEventType.LEVEL_CHUNKS_LOAD_START, 0F);
+        resendInventory(source, source.user().get(InventoryTracker.class));
+    }
+
+    private static void resendInventory(final PacketWrapper source, final InventoryTracker inventory) {
+        PacketFactory.sendJavaContainerSetContent(source.user(), inventory.getInventoryContainer());
+        inventory.getInventoryContainer().sendSelectedHotbarSlotToClient();
+    }
+
     public static void register(final BedrockProtocol protocol) {
         protocol.registerClientbound(ClientboundBedrockPackets.RESPAWN, ClientboundPackets26_4.RESPAWN, wrapper -> {
             final Position3f position = wrapper.read(BedrockTypes.POSITION_3F); // position
@@ -104,9 +122,7 @@ public final class ClientPlayerPackets {
                     clientPlayer.setPosition(position);
 
                     if (clientPlayer.isInitiallySpawned()) {
-                        final GameSessionStorage gameSession = wrapper.user().get(GameSessionStorage.class);
                         final GameRulesStorage gameRulesStorage = wrapper.user().get(GameRulesStorage.class);
-                        final ChunkTracker chunkTracker = wrapper.user().get(ChunkTracker.class);
                         final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
                         // A death in another dimension can produce CHANGE_DIMENSION followed by
                         // ReadyToSpawn. CHANGE_DIMENSION has already emitted Java's respawn packet;
@@ -125,18 +141,12 @@ public final class ClientPlayerPackets {
 
                         clientPlayer.setHealth(clientPlayer.attributes().get("minecraft:health").maxValue());
                         clientPlayer.sendPlayerActionPacketToServer(PlayerActionType.Respawn, -1);
-                        if (!dimensionRespawnAlreadySent) {
-                            PacketFactory.writeJavaSpawnInfo(wrapper, chunkTracker.getDimension(), clientPlayer.javaGameMode(), gameSession.isFlatGenerator());
-                            wrapper.write(Types.BYTE, (byte) (RespawnKeepFlag.ATTRIBUTE_MODIFIERS.getBit() | RespawnKeepFlag.ENTITY_DATA.getBit())); // keep data mask
-                            wrapper.send(BedrockProtocol.class);
+                        if (dimensionRespawnAlreadySent) {
+                            clientPlayer.sendAttribute("minecraft:health");
+                            resendInventory(wrapper, inventoryTracker);
+                        } else {
+                            sendJavaRespawn(wrapper, clientPlayer);
                         }
-                        clientPlayer.sendAttribute("minecraft:health"); // Ensure health is synced
-                        if (!dimensionRespawnAlreadySent) {
-                            clientPlayer.setAbilities(clientPlayer.abilities()); // Java client always resets abilities on respawn. Resend them
-                            PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.LEVEL_CHUNKS_LOAD_START, 0F);
-                        }
-                        PacketFactory.sendJavaContainerSetContent(wrapper.user(), inventoryTracker.getInventoryContainer());
-                        inventoryTracker.getInventoryContainer().sendSelectedHotbarSlotToClient(); // Java client always resets selected hotbar slot on respawn. Resend it
                     }
                     wrapper.cancel();
 

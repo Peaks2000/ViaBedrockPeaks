@@ -63,6 +63,7 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     // Initial spawn and respawning
     private boolean initiallySpawned;
+    private boolean deadOnJoin;
     private DimensionChangeInfo dimensionChangeInfo;
     private long javaDimensionRespawnTick = Long.MIN_VALUE;
     private boolean wasInsideUnloadedChunk;
@@ -568,6 +569,16 @@ public class ClientPlayerEntity extends PlayerEntity {
         javaAbilities.write(Types.FLOAT, abilities.getFloatValue(AbilitiesIndex.WalkSpeed)); // walk speed
     }
 
+    // A saved zero-health player may be revived by the first live health update alone.
+    // Once alive, ordinary deaths must use the normal Bedrock respawn handshake.
+    void trackJoinHealth(final float health) {
+        this.deadOnJoin = (this.deadOnJoin || !this.initiallySpawned) && health <= 0F;
+    }
+
+    public boolean isDeadOnJoin() {
+        return this.deadOnJoin && this.isDead();
+    }
+
     public boolean isInitiallySpawned() {
         return this.initiallySpawned;
     }
@@ -741,6 +752,9 @@ public class ClientPlayerEntity extends PlayerEntity {
                 final EntityAttribute health = attribute.name().equals("minecraft:health") ? attribute : this.attributes.get("minecraft:health");
                 final EntityAttribute hunger = attribute.name().equals("minecraft:player.hunger") ? attribute : this.attributes.get("minecraft:player.hunger");
                 final EntityAttribute saturation = attribute.name().equals("minecraft:player.saturation") ? attribute : this.attributes.get("minecraft:player.saturation");
+                if (attribute.name().equals("minecraft:health")) {
+                    this.trackJoinHealth(health.computeClampedValue());
+                }
                 final PacketWrapper setHealth = PacketWrapper.create(ClientboundPackets26_4.SET_HEALTH, this.user);
                 setHealth.write(Types.FLOAT, health.computeClampedValue()); // health
                 setHealth.write(Types.VAR_INT, (int) hunger.computeClampedValue()); // food
