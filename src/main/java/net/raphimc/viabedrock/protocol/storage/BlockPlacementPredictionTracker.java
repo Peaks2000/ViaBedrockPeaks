@@ -183,6 +183,27 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     }
 
     /**
+     * A direct layer-zero update can also reject a known placement. Deliver that
+     * air update before the acknowledgement so Java stops building on the rejected
+     * support. A break confirmation or chunk snapshot cannot reject a later placement.
+     */
+    public boolean resolveBlockUpdate(final BlockPosition position, final boolean authoritativeAir) {
+        if (this.confirm(position, authoritativeAir)) {
+            return true;
+        }
+        if (authoritativeAir) {
+            for (PendingPlacement pending : this.pendingPlacements) {
+                if (!pending.resolved && pending.predictedBlockState != 0 && pending.matches(position)
+                    && pending.kind == PredictionKind.PLACEMENT) {
+                    pending.resolved = true;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Confirms only the outcome Java predicted. Bedrock can reassert the original solid
      * block while its server-authoritative break is still in progress; that is not a break
      * confirmation and must not release Java's cumulative acknowledgement.

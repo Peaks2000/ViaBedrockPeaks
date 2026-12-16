@@ -77,6 +77,7 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     // Position syncing
     private int pendingTeleportId;
+    private int bedrockTeleportId;
     private Position3f pendingTeleportPosition;
     private boolean waitingForPositionSync;
     private boolean serverSideTeleportConfirmed;
@@ -236,8 +237,12 @@ public class ClientPlayerEntity extends PlayerEntity {
     private void writePositionPacketToClient(final PacketWrapper wrapper, final Set<Relative> relatives,
                                               final boolean fakeTeleport, final Position3f velocity, final Position3f offset) {
         this.pendingTeleportId = this.teleportId.getAndIncrement();
-        this.pendingTeleportPosition = fakeTeleport ? null : this.position;
-        this.authInputData.remove(PlayerAuthInputData.HandledTeleport);
+        // Local resyncs can overlap a real teleport on a delayed connection.
+        if (!fakeTeleport) {
+            this.bedrockTeleportId = this.pendingTeleportId;
+            this.pendingTeleportPosition = this.position;
+            this.authInputData.remove(PlayerAuthInputData.HandledTeleport);
+        }
 
         wrapper.write(Types.VAR_INT, this.pendingTeleportId * (fakeTeleport ? -1 : 1)); // teleport id
         wrapper.write(Types.DOUBLE, relatives.contains(Relative.X) ? (double) offset.x() : (double) this.position.x()); // x
@@ -337,9 +342,12 @@ public class ClientPlayerEntity extends PlayerEntity {
                 this.pendingTeleportId = 0;
                 this.waitingForPositionSync = false;
             }
-        } else if (this.pendingTeleportId == teleportId && this.pendingTeleportPosition != null) {
-            this.pendingTeleportId = 0;
-            this.waitingForPositionSync = false;
+        } else if (teleportId > 0 && this.bedrockTeleportId == teleportId) {
+            this.bedrockTeleportId = 0;
+            if (this.pendingTeleportId == teleportId) {
+                this.pendingTeleportId = 0;
+                this.waitingForPositionSync = false;
+            }
             this.serverSideTeleportConfirmed = true;
             if (!this.initiallySpawned) {
                 ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received teleport confirm for teleport id " + teleportId + " but player is not spawned yet");

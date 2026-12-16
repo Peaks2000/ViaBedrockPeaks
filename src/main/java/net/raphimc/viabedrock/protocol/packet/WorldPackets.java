@@ -103,7 +103,7 @@ public final class WorldPackets {
         wrapper.write(Types.VAR_INT, remappedBlock.keyInt()); // block state
 
         final boolean predictionConfirmed = layer == 0
-            && predictionTracker.confirm(position, authoritativeAir);
+            && predictionTracker.resolveBlockUpdate(position, authoritativeAir);
 
         if (suppressBreakingReassertion) {
             // Retain the authoritative solid state for timeout rollback, but do not show it to
@@ -474,7 +474,7 @@ public final class WorldPackets {
                         continue;
                     }
                     if (layer == 0) {
-                        predictionConfirmed |= predictionTracker.confirm(entry.position(), authoritativeAir);
+                        predictionConfirmed |= predictionTracker.resolveBlockUpdate(entry.position(), authoritativeAir);
                     }
                     if (suppressBreakingReassertion) {
                         // Keep it in ChunkTracker for a possible timeout rollback, without
