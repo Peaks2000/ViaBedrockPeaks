@@ -125,7 +125,7 @@ public class LivingEntity extends Entity {
             flags |= UpdateMobEffectFlag.AMBIENT.getBit();
         }
         if (effect.showParticles()) {
-            flags |= UpdateMobEffectFlag.VISIBLE.getBit();
+            flags |= UpdateMobEffectFlag.VISIBLE.getBit() | UpdateMobEffectFlag.SHOW_ICON.getBit();
         }
         javaEffect.write(Types.BYTE, flags); // flags
     }
