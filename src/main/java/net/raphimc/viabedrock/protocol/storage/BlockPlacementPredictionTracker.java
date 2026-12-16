@@ -37,6 +37,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     public static final AttributeKey<Integer> DEFERRED_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:deferred_break_sequence");
     public static final AttributeKey<Integer> INSTANT_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:instant_break_sequence");
     public static final AttributeKey<Integer> UNCHANGED_USE_SEQUENCE = AttributeKey.valueOf("viafabricplus:unchanged_use_sequence");
+    // Primitive data crosses the isolated client runtime without sharing translator classes.
+    public static final AttributeKey<int[]> PLACED_STATE = AttributeKey.valueOf("viafabricplus:placed_state");
     public static final long DEFAULT_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(2L);
     private static final int MAX_RECENT_BLOCK_SOUNDS = 64;
 
@@ -57,6 +59,11 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             throw new IllegalArgumentException("timeoutNanos must be positive");
         }
         this.timeoutNanos = timeoutNanos;
+    }
+
+    public static int placedJavaState(final int[] hint, final int sequence, final BlockPosition target) {
+        return hint != null && hint.length == 5 && hint[0] == sequence
+            && hint[1] == target.x() && hint[2] == target.y() && hint[3] == target.z() ? hint[4] : -1;
     }
 
     public void track(final int sequence, final BlockPosition clickedPosition,
@@ -85,7 +92,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
                 continue;
             }
             if (!previous.resolved && previous.hotbarSlot == slot
-                && previous.predictedBlockState == placedState && now - previous.startedAtNanos < this.timeoutNanos
+                && previous.predictedBlockState != 0 && now - previous.startedAtNanos < this.timeoutNanos
                 && previous.remaining > 0 && previous.remaining < amount && previous.matchesBridgeStack(held)) {
                 amount = previous.remaining;
             }

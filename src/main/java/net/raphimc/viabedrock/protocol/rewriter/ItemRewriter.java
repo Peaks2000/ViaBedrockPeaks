@@ -43,6 +43,7 @@ import net.raphimc.viabedrock.api.util.TextUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.BedrockMappingData;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
+import net.raphimc.viabedrock.protocol.data.enums.Direction;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ItemVersion;
 import net.raphimc.viabedrock.protocol.data.generated.bedrock.CustomItemTags;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
@@ -122,10 +123,42 @@ public class ItemRewriter extends StoredObject {
         this.newItemArrayType = new ArrayType<>(this.newItemType, BedrockTypes.UNSIGNED_VAR_INT);
     }
 
-    public int fixedPlacementBlockState(final BedrockItem item) {
+    public int placementBlockState(final BedrockItem item, final Direction face, final int javaState) {
         final IntSortedSet validStates = this.blockItemValidBlockStates.get(item.identifier());
-        return validStates != null && validStates.size() == 1 && validStates.contains(item.blockRuntimeId())
-            ? item.blockRuntimeId() : 0;
+        if (validStates == null || !validStates.contains(item.blockRuntimeId())) {
+            return 0;
+        }
+        if (validStates.size() == 1) {
+            return item.blockRuntimeId();
+        }
+
+        final BlockStateRewriter states = this.user().get(BlockStateRewriter.class);
+        if (javaState >= 0) {
+            // Resolve against this session's palette, never against a global runtime id.
+            final var iterator = validStates.iterator();
+            while (iterator.hasNext()) {
+                final int candidate = iterator.nextInt();
+                if (states.javaId(candidate) == javaState) {
+                    return candidate;
+                }
+            }
+            return 0;
+        }
+
+        // Standalone proxies lack the client hint. A pillar's axis follows its clicked face.
+        final BlockState held = states.blockState(item.blockRuntimeId());
+        if (held != null && held.properties().containsKey("pillar_axis")) {
+            final String axis = switch (face) {
+                case NORTH, SOUTH -> "z";
+                case EAST, WEST -> "x";
+                case UP, DOWN -> "y";
+            };
+            final int candidate = states.bedrockId(held.withProperty("pillar_axis", axis));
+            if (validStates.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return 0;
     }
 
     public Item javaItem(final BedrockItem bedrockItem) {

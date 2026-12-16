@@ -32,6 +32,7 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.PlayerActionPacketFactory;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
+import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.data.enums.Direction;
 import net.raphimc.viabedrock.protocol.data.generated.bedrock.CustomBlockTags;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ComplexInventoryTransaction_Type;
@@ -253,7 +254,11 @@ public final class InteractionPackets {
                 if (doorOffset != 0) {
                     predictions.rememberDoor(position, doorOffset, now);
                 }
-                final int placedState = wrapper.user().get(ItemRewriter.class).fixedPlacementBlockState(heldItem);
+                final int[] hint = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.PLACED_STATE).getAndSet(null);
+                final int javaState = BlockPlacementPredictionTracker.placedJavaState(hint, sequence, target);
+                // A changed block elsewhere (e.g. an interaction) is not a new support at the target.
+                final int placedState = hint != null && javaState <= ProtocolConstants.JAVA_AIR_ID ? 0
+                    : wrapper.user().get(ItemRewriter.class).placementBlockState(heldItem, direction, javaState);
                 if (placedState != 0 && clientPlayer.javaGameMode() == GameMode.SURVIVAL) {
                     transactionItem = predictions.trackBridgePlacement(sequence, position, target, placedState, now,
                         inventory.getSelectedHotbarSlot(), heldItem);
