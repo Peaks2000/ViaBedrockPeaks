@@ -149,8 +149,13 @@ public final class InteractionPackets {
             wrapper.read(Types.FLOAT); // yaw
             wrapper.read(Types.FLOAT); // pitch
 
-            // Bedrock can't hold the majority of item in offhand and can't use any either.
-            // TODO: We need to handle cases where the item changes, or it affect player movement (eg: eating/blocking/etc)
+            if (entityTracker.getClientPlayer().isDead()) {
+                wrapper.cancel();
+                wrapper.user().getChannel().attr(BoatPlacement.HIT).set(null);
+                PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
+                return;
+            }
+            // Bedrock only supports main-hand use here.
             if (hand != InteractionHand.MAIN_HAND.ordinal()) {
                 wrapper.cancel();
                 return;
@@ -225,9 +230,10 @@ public final class InteractionPackets {
 
             final int sequence = wrapper.read(Types.VAR_INT);
 
-            // The player can only interact using the main hand on Bedrock!
+            // A held placement can already be queued when a death arrives. Acknowledge
+            // the Java sequence without starting a new Bedrock transaction while dead.
             final Integer skipSequence = wrapper.user().getChannel().attr(BoatPlacement.SKIP_USE_ON).getAndSet(null);
-            if (hand != InteractionHand.MAIN_HAND || skipSequence != null && skipSequence == sequence) {
+            if (clientPlayer.isDead() || hand != InteractionHand.MAIN_HAND || skipSequence != null && skipSequence == sequence) {
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
                 return;
             }

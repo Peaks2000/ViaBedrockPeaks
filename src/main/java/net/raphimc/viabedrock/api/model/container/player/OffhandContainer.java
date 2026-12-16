@@ -61,6 +61,8 @@ public class OffhandContainer extends InventorySubContainer {
     @Override
     protected void onSlotChanged(final int slot, final BedrockItem oldItem, final BedrockItem newItem) {
         super.onSlotChanged(slot, oldItem, newItem);
+        // The host clears slots on death. Keep the mirror, but don't equip them back.
+        if (this.user.get(EntityTracker.class).getClientPlayer().isDead()) return;
         if (slot == 0) {
             final PacketWrapper mobEquipment = PacketWrapper.create(ServerboundBedrockPackets.MOB_EQUIPMENT, this.user);
             mobEquipment.write(BedrockTypes.UNSIGNED_VAR_LONG, this.user.get(EntityTracker.class).getClientPlayer().runtimeId()); // entity runtime id

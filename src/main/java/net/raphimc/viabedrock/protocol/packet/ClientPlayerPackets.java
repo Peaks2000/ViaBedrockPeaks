@@ -449,7 +449,7 @@ public final class ClientPlayerPackets {
             final int sequence = wrapper.read(Types.VAR_INT); // sequence number
 
             final boolean isMining = action == PlayerActionAction.START_DESTROY_BLOCK || action == PlayerActionAction.ABORT_DESTROY_BLOCK || action == PlayerActionAction.STOP_DESTROY_BLOCK || action == PlayerActionAction.CHANGE_DESTROY_DIRECTION;
-            if (isMining && (gameSession.isImmutableWorld() || !clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Mine))) {
+            if (isMining && (clientPlayer.isDead() || gameSession.isImmutableWorld() || !clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Mine))) {
                 // TODO: Prevent breaking and cancel any packets that would be sent (swing, player action)
                 PacketFactory.sendJavaBlockUpdate(wrapper.user(), position, chunkTracker.getJavaBlockState(position));
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
@@ -666,6 +666,13 @@ public final class ClientPlayerPackets {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.StopGliding);
             }
 
+            if (clientPlayer.isDead()) {
+                // Death can arrive while the Java tick is still processing a held click.
+                // No action from that tick belongs in the first input after respawn.
+                clientPlayer.setBlockBreakingInfo(null);
+                clientPlayer.authInputBlockActions().clear();
+                clientPlayer.authInputData().clear();
+            }
             if (!clientPlayer.isInitiallySpawned() || clientPlayer.isDead()) {
                 wrapper.cancel();
                 return;
@@ -882,7 +889,7 @@ public final class ClientPlayerPackets {
         protocol.registerServerbound(ServerboundPackets26_3.PUNCH, ServerboundBedrockPackets.ANIMATE, wrapper -> {
             final GameSessionStorage gameSession = wrapper.user().get(GameSessionStorage.class);
             final ClientPlayerEntity clientPlayer = wrapper.user().get(EntityTracker.class).getClientPlayer();
-            if (clientPlayer.checkCancelSwingPacket()) {
+            if (clientPlayer.checkCancelSwingPacket() || clientPlayer.isDead()) {
                 wrapper.cancel();
                 return;
             }

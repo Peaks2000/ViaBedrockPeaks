@@ -84,9 +84,9 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             if (!previous.matches(clicked)) {
                 continue;
             }
-            if (!previous.resolved && previous.sourceStack == held && previous.hotbarSlot == slot
+            if (!previous.resolved && previous.hotbarSlot == slot
                 && previous.predictedBlockState == placedState && now - previous.startedAtNanos < this.timeoutNanos
-                && previous.remaining > 0 && previous.remaining < amount) {
+                && previous.remaining > 0 && previous.remaining < amount && previous.matchesBridgeStack(held)) {
                 amount = previous.remaining;
             }
             break;
@@ -350,6 +350,21 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             this.predictedBlockState = predictedBlockState;
             this.startedAtNanos = startedAtNanos;
             this.kind = kind;
+        }
+
+        private boolean matchesBridgeStack(final BedrockItem held) {
+            if (this.sourceStack == held) return true;
+            if (this.sourceStack == null || this.sourceStack.netId() == null || this.sourceStack.netId() <= 0
+                || held.netId() == null || held.netId() <= 0) return false;
+            if (held.equals(this.sourceStack)) return true;
+
+            // An older placement may be acknowledged while a newer one still supplies
+            // the support. Only accept a partial decrement inside that pending chain.
+            if (held.amount() >= this.sourceStack.amount() || held.netId().equals(this.sourceStack.netId())) return false;
+            final BedrockItem updated = this.sourceStack.copy();
+            updated.setNetId(held.netId());
+            updated.setAmount(held.amount());
+            return held.equals(updated);
         }
 
         private boolean matches(final BlockPosition position) {
