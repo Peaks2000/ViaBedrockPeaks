@@ -17,6 +17,9 @@
  */
 package net.raphimc.viabedrock.api.model.entity;
 
+import com.viaversion.nbt.tag.CompoundTag;
+import com.viaversion.nbt.tag.ListTag;
+import com.viaversion.nbt.tag.ShortTag;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
@@ -37,6 +40,8 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorFlags;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.*;
 import net.raphimc.viabedrock.protocol.data.enums.java.*;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.GameMode;
+import net.raphimc.viabedrock.protocol.data.generated.java.Attributes;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.EntityAttribute;
 import net.raphimc.viabedrock.protocol.model.PlayerAbilities;
 import net.raphimc.viabedrock.protocol.model.Position2f;
@@ -48,6 +53,7 @@ import net.raphimc.viabedrock.protocol.storage.ChunkTracker;
 import net.raphimc.viabedrock.protocol.storage.CommandsStorage;
 import net.raphimc.viabedrock.protocol.storage.EntityTracker;
 import net.raphimc.viabedrock.protocol.storage.GameSessionStorage;
+import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 import net.raphimc.viabedrock.protocol.storage.MovementPredictionTracker;
 import net.raphimc.viabedrock.protocol.storage.PlayerListStorage;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
@@ -85,6 +91,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private Set<InputFlag> prevInputFlags = EnumSet.noneOf(InputFlag.class);
     private boolean horizontalCollision;
     private boolean sneaking;
+    private double sneakingSpeed = 0.3D;
     private boolean sprinting;
     private boolean consuming;
     private boolean gliding;
@@ -644,6 +651,35 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public void setHorizontalCollision(final boolean horizontalCollision) {
         this.horizontalCollision = horizontalCollision;
+    }
+
+    static double sneakingSpeed(final BedrockItem leggings) {
+        if (leggings != null && !leggings.isEmpty() && leggings.tag() != null && leggings.tag().get("ench") instanceof ListTag<?> enchantments) {
+            for (final Object entry : enchantments) {
+                if (entry instanceof CompoundTag enchantment
+                        && enchantment.get("id") instanceof ShortTag id && id.asInt() == Enchant_Type.SwiftSneak.getValue()
+                        && enchantment.get("lvl") instanceof ShortTag level && level.asInt() > 0) {
+                    return 0.3D + 0.15D * Math.min(3, level.asInt());
+                }
+            }
+        }
+        return 0.3D;
+    }
+
+    // Java relies on the server to synchronize this attribute when leggings change.
+    public float syncSneakingSpeed(final InventoryTracker inventory) {
+        final double speed = sneakingSpeed(inventory.getArmorContainer().getItem(2));
+        if (this.sneakingSpeed != speed) {
+            final PacketWrapper attributes = PacketWrapper.create(ClientboundPackets26_4.UPDATE_ATTRIBUTES, this.user);
+            attributes.write(Types.VAR_INT, this.javaId);
+            attributes.write(Types.VAR_INT, 1);
+            attributes.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaEntityAttributes().get(Attributes.SNEAKING_SPEED));
+            attributes.write(Types.DOUBLE, speed);
+            attributes.write(Types.VAR_INT, 0);
+            attributes.send(BedrockProtocol.class);
+            this.sneakingSpeed = speed;
+        }
+        return (float) speed;
     }
 
     public boolean isSneaking() {

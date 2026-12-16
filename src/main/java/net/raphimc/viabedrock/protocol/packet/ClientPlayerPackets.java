@@ -813,7 +813,8 @@ public final class ClientPlayerPackets {
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().x()); // pitch
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().y()); // yaw
             wrapper.write(BedrockTypes.POSITION_3F, vehicle != null ? vehicle.position() : clientPlayer.position()); // position
-            final Position2f movement = MathUtil.calculateMovementDirections(clientPlayer.authInputData(), clientPlayer.isSneaking());
+            final float sneakingSpeed = clientPlayer.syncSneakingSpeed(wrapper.user().get(InventoryTracker.class));
+            final Position2f movement = MathUtil.calculateMovementDirections(clientPlayer.authInputData(), clientPlayer.isSneaking() ? sneakingSpeed : 1F);
             final float useSpeed = fluid != null ? fluid.useSpeed() : 1F;
             clientPlayer.setConsuming(useSpeed < 1F);
             wrapper.write(BedrockTypes.POSITION_2F, new Position2f(movement.x() * useSpeed, movement.y() * useSpeed)); // move vector

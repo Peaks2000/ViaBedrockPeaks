@@ -96,6 +96,10 @@ public final class MathUtil {
     }
 
     public static Position2f calculateMovementDirections(final Set<PlayerAuthInputData> authInputData, final boolean sneaking) {
+        return calculateMovementDirections(authInputData, sneaking ? 0.3F : 1F);
+    }
+
+    public static Position2f calculateMovementDirections(final Set<PlayerAuthInputData> authInputData, final float speed) {
         final float[] directions = new float[2];
         directions[0] = (authInputData.contains(PlayerAuthInputData.Left) ? 1F : 0F)
             - (authInputData.contains(PlayerAuthInputData.Right) ? 1F : 0F);
@@ -106,9 +110,7 @@ public final class MathUtil {
             if (both) {
                 directions[i] *= (float) (1D / Math.sqrt(2));
             }
-            if (sneaking) {
-                directions[i] *= 0.3F;
-            }
+            directions[i] *= speed;
         }
         return new Position2f(directions[0], directions[1]);
     }
