@@ -62,8 +62,11 @@ public class InventoryTracker extends StoredObject {
     private static final int PLAYER_INVENTORY_REFRESH_DELAY_TICKS = 2;
     private static final int INVENTORY_OPEN_TIMEOUT_TICKS = 40;
     private static final int MAX_OPENING_CLICKS = 32;
+    // The creative clear button can send all 46 player slots in a single tick.
+    private static final int MAX_CREATIVE_OPENING_CLICKS = 46;
     private final Deque<Consumer<InventoryContainer>> openingClicks = new ArrayDeque<>();
     private int inventoryOpenTicks;
+    private Consumer<InventoryContainer> openingClose;
 
     private final AuthoritativePickupTracker authoritativePickups = new AuthoritativePickupTracker();
     private final InventoryContainer inventoryContainer = new InventoryContainer(this.user());
@@ -278,7 +281,15 @@ public class InventoryTracker extends StoredObject {
     // Java opens its own inventory locally. On a proxy the first click may even be
     // the first indication that the screen is open. Wait for the server's menu ID.
     public OpeningClick queueOpeningClick(final Consumer<InventoryContainer> click) {
-        if (this.isAnyScreenOpen() || this.offhandSwapPending || this.openingClicks.size() >= MAX_OPENING_CLICKS) {
+        return this.queueOpeningClick(click, MAX_OPENING_CLICKS);
+    }
+
+    public OpeningClick queueCreativeClick(final Consumer<InventoryContainer> click) {
+        return this.queueOpeningClick(click, MAX_CREATIVE_OPENING_CLICKS);
+    }
+
+    private OpeningClick queueOpeningClick(final Consumer<InventoryContainer> click, final int limit) {
+        if (this.isAnyScreenOpen() || this.offhandSwapPending || this.openingClicks.size() >= limit) {
             this.cancelOpeningClicks();
             return OpeningClick.RESYNC;
         }
@@ -294,7 +305,18 @@ public class InventoryTracker extends StoredObject {
         OPEN, QUEUED, RESYNC
     }
 
+    // Java can close its creative screen before Bedrock has acknowledged the open.
+    // Keep the close behind the last slot change, without opening an empty menu.
+    public boolean deferOpeningClose(final Consumer<InventoryContainer> close) {
+        if (this.openingClicks.isEmpty()) {
+            return false;
+        }
+        this.openingClose = close;
+        return true;
+    }
+
     public void cancelOpeningClicks() {
+        this.openingClose = null;
         this.openingClicks.clear();
         this.inventoryOpenTicks = 0;
     }
@@ -302,6 +324,11 @@ public class InventoryTracker extends StoredObject {
     public void onInventoryContainerOpened(final InventoryContainer inventory) {
         while (!this.openingClicks.isEmpty()) {
             this.openingClicks.removeFirst().accept(inventory);
+        }
+        if (this.openingClose != null) {
+            final Consumer<InventoryContainer> close = this.openingClose;
+            this.openingClose = null;
+            close.accept(inventory);
         }
 
         if (!this.offhandSwapPending) {

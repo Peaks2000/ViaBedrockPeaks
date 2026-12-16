@@ -875,7 +875,25 @@ public final class InventoryPackets {
             final short slot = wrapper.read(Types.SHORT); // slot
             final Item item = wrapper.read(VersionedTypes.V26_4.lengthPrefixedItem).copy(); // item
             final UserConnection user = wrapper.user();
-            user.get(InventoryRequestTracker.class).executeWhenIdle(() -> handleCreativeSlot(user, slot, item));
+            final InventoryTracker tracker = user.get(InventoryTracker.class);
+            // Java opens creative locally. Bedrock rejects CraftCreative until it has opened
+            // the player inventory. Keep each click in order, including a rapid hotbar fill.
+            final InventoryRequestTracker requests = user.get(InventoryRequestTracker.class);
+            if (!tracker.isAnyScreenOpen() && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.CREATIVE) {
+                final InventoryTracker.OpeningClick pending = tracker.queueCreativeClick(opened ->
+                    requests.executeWhenIdle(() -> {
+                        if (tracker.getCurrentContainer() == opened) {
+                            handleCreativeSlot(user, slot, item);
+                        }
+                    }));
+                if (pending == InventoryTracker.OpeningClick.OPEN) {
+                    PacketFactory.sendBedrockOpenInventory(user);
+                } else if (pending == InventoryTracker.OpeningClick.RESYNC) {
+                    PacketFactory.sendJavaContainerSetContent(user, tracker.getInventoryContainer());
+                }
+            } else {
+                requests.executeWhenIdle(() -> handleCreativeSlot(user, slot, item));
+            }
         });
         protocol.registerServerbound(ServerboundPackets26_3.CUSTOM_CLICK_ACTION, ServerboundBedrockPackets.MODAL_FORM_RESPONSE, wrapper -> {
             final String id = wrapper.read(Types.STRING); // id
@@ -944,20 +962,21 @@ public final class InventoryPackets {
                     final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
                     final byte containerId = wrapper.get(Types.BYTE, 0);
                     final Container container = inventoryTracker.getContainerServerbound(containerId);
+                    final UserConnection user = wrapper.user();
+                    if (container == null && containerId == ContainerID.CONTAINER_ID_INVENTORY.getValue()
+                        && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.CREATIVE
+                        && inventoryTracker.deferOpeningClose(opened -> user.get(InventoryRequestTracker.class)
+                            .executeWhenIdle(() -> closeIfCurrent(user, inventoryTracker, opened)))) {
+                        wrapper.cancel();
+                        return;
+                    }
                     inventoryTracker.cancelOpeningClicks();
                     if (container == null) {
                         wrapper.cancel();
                         return;
                     }
 
-                    final UserConnection user = wrapper.user();
-                    if (user.get(InventoryRequestTracker.class).deferClose(() -> {
-                        // A server-initiated close or a replacement menu invalidates this request.
-                        if (inventoryTracker.getCurrentContainer() == container) {
-                            inventoryTracker.markPendingClose(container);
-                            PacketFactory.sendBedrockContainerClose(user, container.containerId(), ContainerType.NONE);
-                        }
-                    })) {
+                    if (user.get(InventoryRequestTracker.class).deferClose(() -> closeIfCurrent(user, inventoryTracker, container))) {
                         wrapper.cancel();
                         return;
                     }
@@ -1023,6 +1042,14 @@ public final class InventoryPackets {
         }
     }
 
+    private static void closeIfCurrent(final UserConnection user, final InventoryTracker tracker, final Container container) {
+        // A server-initiated close or a replacement menu invalidates this request.
+        if (tracker.getCurrentContainer() == container) {
+            tracker.markPendingClose(container);
+            PacketFactory.sendBedrockContainerClose(user, container.containerId(), ContainerType.NONE);
+        }
+    }
+
     private static CreativeSlot creativeSlot(final InventoryTracker inventoryTracker, final short javaSlot) {
         if (javaSlot >= 1 && javaSlot <= 4) {
             return new CreativeSlot(inventoryTracker.getHudContainer(), javaSlot + 27);
@@ -1046,7 +1073,7 @@ public final class InventoryPackets {
             || shouldSuppressCreativeHudFullRefresh(
                 javaGameMode,
                 container == inventoryTracker.getHudContainer(),
-                inventoryTracker.getCurrentContainer() != null
+                inventoryTracker.getCurrentContainer() != null && !(inventoryTracker.getCurrentContainer() instanceof InventoryContainer)
             );
     }
 
@@ -1056,14 +1083,14 @@ public final class InventoryPackets {
 
     /**
      * Bedrock's player-only UI container owns the Bedrock cursor and redirects full Java content
-     * updates to container 0. While Java's creative inventory is active there is no tracked
-     * Bedrock container, and Java owns that cursor locally. Suppress the full HUD refresh so a
+     * updates to container 0. Java owns its creative cursor locally even when
+     * Bedrock has acknowledged the player inventory. Suppress the full HUD refresh so a
      * trailing authoritative empty cursor cannot erase a rejected offhand item after rollback.
      */
     public static boolean shouldSuppressCreativeHudFullRefresh(final GameMode javaGameMode,
                                                                final boolean hudContainer,
-                                                               final boolean bedrockContainerOpen) {
-        return javaGameMode == GameMode.CREATIVE && hudContainer && !bedrockContainerOpen;
+                                                               final boolean otherContainerOpen) {
+        return javaGameMode == GameMode.CREATIVE && hudContainer && !otherContainerOpen;
     }
 
     public static boolean canSkipPickupEcho(final InventoryRequestTracker.PendingRequest request, final ItemStackNetResult result,
