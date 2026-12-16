@@ -211,7 +211,9 @@ public final class WorldPackets {
             }
 
             PacketFactory.writeJavaSpawnInfo(wrapper, dimension, clientPlayer.javaGameMode(), gameSession.isFlatGenerator());
-            wrapper.write(Types.BYTE, (byte) (RespawnKeepFlag.ATTRIBUTE_MODIFIERS.getBit() | RespawnKeepFlag.ENTITY_DATA.getBit())); // keep data mask
+            // Java copies zero health from the dead entity when ENTITY_DATA is retained.
+            final int keepData = change.respawning() ? 0 : RespawnKeepFlag.ENTITY_DATA.getBit();
+            wrapper.write(Types.BYTE, (byte) (RespawnKeepFlag.ATTRIBUTE_MODIFIERS.getBit() | keepData));
             wrapper.send(BedrockProtocol.class);
             clientPlayer.markJavaDimensionRespawnSent();
             wrapper.cancel();
