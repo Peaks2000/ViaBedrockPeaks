@@ -172,7 +172,7 @@ public final class WorldPackets {
 
             final Dimension dimension = Dimension.values()[wrapper.read(BedrockTypes.VAR_INT)]; // dimension
             final Position3f position = wrapper.read(BedrockTypes.POSITION_3F); // position
-            wrapper.read(Types.BOOLEAN); // respawn
+            final boolean respawn = wrapper.read(Types.BOOLEAN); // respawn
             final Long loadingScreenId;
             if (wrapper.read(Types.BOOLEAN)) { // has loading screen id
                 loadingScreenId = wrapper.read(BedrockTypes.UNSIGNED_INT_LE); // loading screen id
@@ -194,9 +194,14 @@ public final class WorldPackets {
             newEntityTracker.addEntity(clientPlayer);
             wrapper.user().put(newEntityTracker);
 
-            PacketFactory.sendBedrockLoadingScreen(wrapper.user(), ServerboundLoadingScreenPacketType.StartLoadingScreen, loadingScreenId);
+            // Bedrock can leave the respawn flag unset on a cross-dimension death.
+            // Snapshot the decision here so an intervening health update cannot split the pair.
+            final ClientPlayerEntity.DimensionChangeInfo change = new ClientPlayerEntity.DimensionChangeInfo(loadingScreenId, respawn || clientPlayer.isDead());
+            if (change.usesLoadingScreen()) {
+                PacketFactory.sendBedrockLoadingScreen(wrapper.user(), ServerboundLoadingScreenPacketType.StartLoadingScreen, loadingScreenId);
+            }
             clientPlayer.setPosition(new Position3f(position.x(), position.y() + clientPlayer.eyeOffset(), position.z()));
-            clientPlayer.setDimensionChangeInfo(new ClientPlayerEntity.DimensionChangeInfo(loadingScreenId));
+            clientPlayer.setDimensionChangeInfo(change);
             inventoryTracker.cancelOpeningClicks();
             if (inventoryTracker.isContainerOpen()) {
                 inventoryTracker.setCurrentContainerClosed(true);

@@ -173,7 +173,9 @@ public final class ClientPlayerPackets {
                 final ClientPlayerEntity clientPlayer = wrapper.user().get(EntityTracker.class).getClientPlayer();
                 if (clientPlayer.dimensionChangeInfo() != null) {
                     clientPlayer.sendPlayerActionPacketToServer(PlayerActionType.ChangeDimensionAck);
-                    PacketFactory.sendBedrockLoadingScreen(wrapper.user(), ServerboundLoadingScreenPacketType.EndLoadingScreen, clientPlayer.dimensionChangeInfo().loadingScreenId());
+                    if (clientPlayer.dimensionChangeInfo().usesLoadingScreen()) {
+                        PacketFactory.sendBedrockLoadingScreen(wrapper.user(), ServerboundLoadingScreenPacketType.EndLoadingScreen, clientPlayer.dimensionChangeInfo().loadingScreenId());
+                    }
                     clientPlayer.sendPlayerPositionPacketToClient(Relative.NONE);
                     PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.LEVEL_CHUNKS_LOAD_START, 0F);
                     clientPlayer.setDimensionChangeInfo(null);
@@ -398,6 +400,10 @@ public final class ClientPlayerPackets {
 
             switch (action) {
                 case PERFORM_RESPAWN -> {
+                    if (!clientPlayer.beginRespawnRequest()) {
+                        wrapper.cancel();
+                        return;
+                    }
                     wrapper.write(BedrockTypes.POSITION_3F, Position3f.ZERO); // position
                     wrapper.write(Types.BYTE, (byte) PlayerRespawnState.ClientReadyToSpawn.getValue()); // state
                     wrapper.write(BedrockTypes.UNSIGNED_VAR_LONG, clientPlayer.runtimeId()); // entity runtime id

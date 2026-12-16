@@ -64,6 +64,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     // Initial spawn and respawning
     private boolean initiallySpawned;
     private boolean deadOnJoin;
+    private boolean awaitingRespawn;
     private DimensionChangeInfo dimensionChangeInfo;
     private long javaDimensionRespawnTick = Long.MIN_VALUE;
     private boolean wasInsideUnloadedChunk;
@@ -577,6 +578,22 @@ public class ClientPlayerEntity extends PlayerEntity {
     // Once alive, ordinary deaths must use the normal Bedrock respawn handshake.
     void trackJoinHealth(final float health) {
         this.deadOnJoin = (this.deadOnJoin || !this.initiallySpawned) && health <= 0F;
+        if (health > 0F) {
+            this.awaitingRespawn = false;
+        }
+    }
+
+    // Immediate respawn may trigger multiple Java commands from the same death.
+    // A live player's command (for instance after the credits) is unrelated.
+    public boolean beginRespawnRequest() {
+        if (!this.isDead()) {
+            return true;
+        }
+        if (this.awaitingRespawn) {
+            return false;
+        }
+        this.awaitingRespawn = true;
+        return true;
     }
 
     public boolean isDeadOnJoin() {
@@ -838,7 +855,16 @@ public class ClientPlayerEntity extends PlayerEntity {
         return false;
     }
 
-    public record DimensionChangeInfo(Long loadingScreenId) {
+    public record DimensionChangeInfo(Long loadingScreenId, boolean respawning) {
+
+        public DimensionChangeInfo(final Long loadingScreenId) {
+            this(loadingScreenId, false);
+        }
+
+        public boolean usesLoadingScreen() {
+            return this.loadingScreenId != null || !this.respawning;
+        }
+
     }
 
     public record BlockBreakingInfo(BlockPosition position, Direction direction) {
