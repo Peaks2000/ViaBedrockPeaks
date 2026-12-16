@@ -58,6 +58,15 @@ public class BlockStateRewriter implements StorableObject {
     private final Int2ObjectMap<String> blockStateTags = new Int2ObjectOpenHashMap<>(); // Bedrock
     private final BlockStateSanitizer blockStateSanitizer;
 
+    // Unlike the static string traits, each part has an integer index. The wire
+    // descriptor uses part_count, even though packs declare the property as parts.
+    public static void addMultiBlockTrait(final CompoundTag trait, final Map<String, Set<Tag>> properties) {
+        final int parts = Math.max(2, Math.min(4, trait.getInt("part_count", 2)));
+        final Set<Tag> values = new LinkedHashSet<>();
+        for (int i = 0; i < parts; i++) values.add(new IntTag(i));
+        properties.put("minecraft:multi_block_part", values);
+    }
+
     public BlockStateRewriter(final BlockProperties[] blockProperties, final boolean hashedRuntimeBlockIds) {
         this.blockStateIdMappings.defaultReturnValue(-1);
         this.legacyBlockStateIdMappings.defaultReturnValue(-1);
@@ -119,6 +128,10 @@ public class BlockStateRewriter implements StorableObject {
                 for (CompoundTag trait : traits) {
                     if (trait.get("name") instanceof StringTag nameTag) {
                         final String name = Key.namespaced(nameTag.getValue());
+                        if ("minecraft:multi_block".equals(name)) {
+                            addMultiBlockTrait(trait, propertiesMap);
+                            continue;
+                        }
                         final Map<String, Map<String, Set<String>>> traitStateProperties = BedrockProtocol.MAPPINGS.getBedrockBlockTraits().get(name);
                         if (traitStateProperties == null) {
                             throw new RuntimeException("Missing block trait state properties for " + name);

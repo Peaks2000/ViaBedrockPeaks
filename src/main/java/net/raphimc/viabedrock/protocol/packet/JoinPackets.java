@@ -548,12 +548,14 @@ public final class JoinPackets {
         handleJavaClientGameJoin(user);
         // Java waits for this signal before it checks whether the spawn chunk has rendered.
         PacketFactory.sendJavaGameEvent(user, GameEventType.LEVEL_CHUNKS_LOAD_START, 0F);
-        user.get(PrePlayPacketQueue.class).replay();
         final PacketWrapper radius = PacketWrapper.create(ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS, user);
         radius.write(BedrockTypes.VAR_INT, user.get(ClientSettingsStorage.class).viewDistance());
         radius.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS);
         radius.sendToServer(BedrockProtocol.class);
         PacketFactory.sendBedrockLoadingScreen(user, ServerboundLoadingScreenPacketType.StartLoadingScreen, null);
+        // Replaying a queued PlayerSpawn ends the loading screen and initializes the
+        // local player. The radius and start event must already have reached Bedrock.
+        user.get(PrePlayPacketQueue.class).replay();
     }
 
     private static void handleJavaClientGameJoin(final UserConnection user) {
