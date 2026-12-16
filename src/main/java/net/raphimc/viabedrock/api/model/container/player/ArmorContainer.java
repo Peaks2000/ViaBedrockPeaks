@@ -18,15 +18,42 @@
 package net.raphimc.viabedrock.api.model.container.player;
 
 import com.viaversion.viaversion.api.connection.UserConnection;
+import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerID;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerEnumName;
-import net.raphimc.viabedrock.protocol.model.FullContainerName;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
+import net.raphimc.viabedrock.protocol.model.FullContainerName;
+import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
+
+import java.util.Set;
 
 public class ArmorContainer extends InventorySubContainer {
 
     public ArmorContainer(final UserConnection user) {
         super(user, (byte) ContainerID.CONTAINER_ID_ARMOR.getValue(), ContainerType.ARMOR, 4);
+    }
+
+    public int emptyEquipmentSlot(final BedrockItem item) {
+        final String identifier = this.user.get(ItemRewriter.class).getItems().inverse().get(item.identifier());
+        final int slot = equipmentSlot(identifier, BedrockProtocol.MAPPINGS.getBedrockItemTags().get(identifier));
+        return slot >= 0 && this.getItem(slot).isEmpty() ? slot : -1;
+    }
+
+    public static int equipmentSlot(final String identifier, final Set<String> tags) {
+        if (identifier == null || tags == null || !tags.contains("minecraft:is_armor")) {
+            return -1;
+        }
+        if ("minecraft:elytra".equals(identifier)) {
+            return 1;
+        }
+        return switch (identifier.substring(identifier.lastIndexOf('_') + 1)) {
+            case "helmet" -> 0;
+            case "chestplate" -> 1;
+            case "leggings" -> 2;
+            case "boots" -> 3;
+            default -> -1;
+        };
     }
 
     @Override

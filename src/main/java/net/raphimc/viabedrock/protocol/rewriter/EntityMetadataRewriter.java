@@ -57,6 +57,17 @@ public final class EntityMetadataRewriter {
         "persian", "ragdoll", "tabby", "all_black", "jellie"
     );
 
+    public static boolean usesJavaBabyFlag(final EntityTypes26_4 type) {
+        return type.isOrHasParent(EntityTypes26_4.ABSTRACT_AGEABLE)
+            || type.is(EntityTypes26_4.ZOMBIE) || type.is(EntityTypes26_4.ZOGLIN) || type.is(EntityTypes26_4.PIGLIN);
+    }
+
+    static float javaMobScale(final EntityTypes26_4 type, final boolean baby, final float scale) {
+        // Java's baby model already supplies age-specific dimensions. Only remove the
+        // standard Bedrock half-size multiplier, preserving other server-defined scales.
+        return baby && scale == 0.5F && usesJavaBabyFlag(type) ? 1F : scale;
+    }
+
     public static boolean rewrite(final UserConnection user, final Entity entity, final ActorDataIds id, final EntityData entityData, final List<EntityData> javaEntityData) {
         final EntityTracker entityTracker = user.get(EntityTracker.class);
 
@@ -118,7 +129,7 @@ public final class EntityMetadataRewriter {
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.DANCING), VersionedTypes.V26_4.entityDataTypes().booleanType, dancing));
                 }
 
-                if (entity.javaType().isOrHasParent(EntityTypes26_4.ABSTRACT_AGEABLE)) {
+                if (usesJavaBabyFlag(entity.javaType())) {
                     final boolean isBaby = bedrockFlags.contains(ActorFlags.BABY);
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.BABY), VersionedTypes.V26_4.entityDataTypes().booleanType, isBaby));
                 }
@@ -231,20 +242,7 @@ public final class EntityMetadataRewriter {
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.FLAGS), VersionedTypes.V26_4.entityDataTypes().byteType, mask));
                 }
 
-                if (entity.javaType().is(EntityTypes26_4.ZOGLIN)) {
-                    final boolean isBaby = bedrockFlags.contains(ActorFlags.BABY);
-                    javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.BABY), VersionedTypes.V26_4.entityDataTypes().booleanType, isBaby));
-                }
-
-                if (entity.javaType().is(EntityTypes26_4.ZOMBIE)) {
-                    final boolean isBaby = bedrockFlags.contains(ActorFlags.BABY);
-                    javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.BABY), VersionedTypes.V26_4.entityDataTypes().booleanType, isBaby));
-                }
-
                 if (entity.javaType().is(EntityTypes26_4.PIGLIN)) {
-                    final boolean isBaby = bedrockFlags.contains(ActorFlags.BABY);
-                    javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.BABY), VersionedTypes.V26_4.entityDataTypes().booleanType, isBaby));
-
                     final boolean isDancing = bedrockFlags.contains(ActorFlags.DANCING);
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.IS_DANCING), VersionedTypes.V26_4.entityDataTypes().booleanType, isDancing));
                 }
@@ -732,7 +730,8 @@ public final class EntityMetadataRewriter {
                 if (entity.javaType().isOrHasParent(EntityTypes26_4.LIVING_ENTITY) && scale != 0F) {
                     final LivingEntity livingEntity = (LivingEntity) entity;
 
-                    livingEntity.updateAttributes(new EntityAttribute[]{new EntityAttribute("minecraft:scale", scale, (float) 1 / 16, 16)});
+                    final float javaScale = javaMobScale(entity.javaType(), entity.hasEntityFlag(ActorFlags.BABY), scale);
+                    livingEntity.updateAttributes(new EntityAttribute[]{new EntityAttribute("minecraft:scale", javaScale, (float) 1 / 16, 16)});
                 }
             }
             case NAME -> {

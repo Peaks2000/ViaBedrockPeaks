@@ -510,7 +510,15 @@ public final class EntityPackets {
 
             final Entity entity = entityTracker.getEntityByRid(entityRuntimeId);
             if (entity instanceof LivingEntity livingEntity) {
+                final ClientPlayerEntity player = entityTracker.getClientPlayer();
+                final boolean deadOnJoin = entity == player && player.isDeadOnJoin();
                 livingEntity.updateAttributes(attributes, wrapper);
+                if (deadOnJoin && player.attributes().get("minecraft:health").computeClampedValue() > 0F && !player.consumeRecentJavaDimensionRespawn()) {
+                    // Bedrock already restored this player. Recreate only Java's removed local player,
+                    // without sending a second Bedrock respawn or clearing the restored inventory.
+                    ClientPlayerPackets.sendJavaRespawn(wrapper, player);
+                    player.sendPlayerPositionPacketToClient(Relative.NONE);
+                }
             } else {
                 wrapper.cancel();
             }

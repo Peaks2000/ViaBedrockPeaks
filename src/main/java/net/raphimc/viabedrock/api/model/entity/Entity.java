@@ -114,6 +114,8 @@ public class Entity {
     }
 
     public final void updateEntityData(final EntityData[] entityData, final List<EntityData> javaEntityData) {
+        final boolean wasBaby = this.hasEntityFlag(ActorFlags.BABY);
+        boolean scaleChanged = false;
         ActorDataIds flagsToTranslate = null;
         for (EntityData data : entityData) {
             final ActorDataIds dataId = ActorDataIds.getByValue(data.id());
@@ -127,6 +129,12 @@ public class Entity {
                 continue;
             }
             this.entityData.put(dataId, data);
+            // SCALE can precede the baby flag in the same packet. Translate it once
+            // after both flag words, and re-evaluate cached scale on age changes.
+            if (dataId == ActorDataIds.RESERVED_038 && EntityMetadataRewriter.usesJavaBabyFlag(this.javaType)) {
+                scaleChanged = true;
+                continue;
+            }
             // Both wire words update the same Java fields. Decode the final pair once
             // so a packet cannot briefly combine new low bits with stale high bits.
             if (dataId == ActorDataIds.RESERVED_0 || dataId == ActorDataIds.RESERVED_092) {
@@ -142,6 +150,12 @@ public class Entity {
         }
         if (flagsToTranslate != null) {
             this.translateEntityData(flagsToTranslate, this.entityData.get(flagsToTranslate), javaEntityData);
+        }
+        if (scaleChanged || (wasBaby != this.hasEntityFlag(ActorFlags.BABY) && EntityMetadataRewriter.usesJavaBabyFlag(this.javaType))) {
+            final EntityData scale = this.entityData.get(ActorDataIds.RESERVED_038);
+            if (scale != null) {
+                this.translateEntityData(ActorDataIds.RESERVED_038, scale, javaEntityData);
+            }
         }
         if (this instanceof PlayerEntity player) {
             player.updateSleepingPose(javaEntityData);

@@ -66,8 +66,10 @@ import net.raphimc.viabedrock.api.model.container.ChestContainer;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.model.container.CraftingTableContainer;
 import net.raphimc.viabedrock.api.model.container.FurnaceContainer;
+import net.raphimc.viabedrock.api.model.container.HorseContainer;
 import net.raphimc.viabedrock.api.model.container.MerchantContainer;
 import net.raphimc.viabedrock.api.model.container.player.InventoryContainer;
+import net.raphimc.viabedrock.api.model.entity.AbstractHorseEntity;
 import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.api.util.PacketFactory;
 import net.raphimc.viabedrock.api.util.TextUtil;
@@ -110,6 +112,26 @@ public final class InventoryPackets {
     private static final String DIALOG_FAKE_BUTTON_TEXT = "This is not actually a button, but has to be one because dialogs don't support adding text only elements. Clicking it has the same effect as closing the dialog.";
 
     public static void register(final BedrockProtocol protocol) {
+        protocol.registerClientbound(ClientboundBedrockPackets.UPDATE_EQUIP, ClientboundPackets26_4.MOUNT_SCREEN_OPEN, wrapper -> {
+            final byte containerId = wrapper.read(Types.BYTE);
+            final byte type = wrapper.read(Types.BYTE);
+            final int storageSize = wrapper.read(BedrockTypes.VAR_INT);
+            final long uniqueId = wrapper.read(BedrockTypes.VAR_LONG);
+            final Tag equipment = wrapper.read(BedrockTypes.NETWORK_TAG);
+
+            final InventoryTracker inventory = wrapper.user().get(InventoryTracker.class);
+            final Entity mount = wrapper.user().get(EntityTracker.class).getEntityByUid(uniqueId);
+            if (type != ContainerType.HORSE.getValue() || !(mount instanceof AbstractHorseEntity)
+                || storageSize != 0 || !(equipment instanceof CompoundTag definition) || inventory.isAnyScreenOpen()) {
+                wrapper.cancel();
+                PacketFactory.sendBedrockContainerClose(wrapper.user(), containerId, ContainerType.NONE);
+                return;
+            }
+
+            final HorseContainer horse = new HorseContainer(wrapper.user(), containerId, definition);
+            inventory.setCurrentContainer(horse);
+            horse.writeOpenScreen(wrapper, mount.javaId());
+        });
         protocol.registerClientbound(ClientboundBedrockPackets.CONTAINER_OPEN, ClientboundPackets26_4.OPEN_SCREEN, wrapper -> {
             final ChunkTracker chunkTracker = wrapper.user().get(ChunkTracker.class);
             final BlockStateRewriter blockStateRewriter = wrapper.user().get(BlockStateRewriter.class);
