@@ -61,6 +61,11 @@ public final class HudPackets {
     private static final int MAX_PLAYER_LIST_ENTRIES = 4_096;
 
     public static void register(final BedrockProtocol protocol) {
+        protocol.registerClientbound(ClientboundBedrockPackets.LOCATOR_BAR, null, wrapper -> {
+            wrapper.cancel();
+            wrapper.user().get(EntityTracker.class).locatorBar().read(wrapper);
+        });
+
         protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_LIST, null, wrapper -> {
             final PlayerListStorage playerListStorage = wrapper.user().get(PlayerListStorage.class);
             final ScoreboardTracker scoreboardTracker = wrapper.user().get(ScoreboardTracker.class);
@@ -138,6 +143,7 @@ public final class HudPackets {
                         for (UUID uuid : uuidsToRemove) {
                             final Pair<Long, String> entry = playerListStorage.removePlayer(uuid);
                             if (entry != null) {
+                                wrapper.user().get(EntityTracker.class).locatorBar().removeActor(entry.key());
                                 removeNames.add(entry.value());
                                 final Pair<ScoreboardObjective, ScoreboardEntry> scoreboardEntry = scoreboardTracker.getEntryForPlayer(entry.key());
                                 if (scoreboardEntry != null) {

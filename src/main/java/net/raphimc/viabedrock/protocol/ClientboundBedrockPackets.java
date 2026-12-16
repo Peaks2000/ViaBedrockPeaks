@@ -184,6 +184,7 @@ public enum ClientboundBedrockPackets implements ClientboundPacketType {
     PLAYER_VIDEO_CAPTURE(MinecraftPacketIds.PlayerVideoCapturePacket.getValue()),
     PLAYER_UPDATE_ENTITY_OVERRIDES(MinecraftPacketIds.PlayerUpdateEntityOverridesPacket.getValue()),
     PLAYER_LOCATION(MinecraftPacketIds.PlayerLocation.getValue()),
+    LOCATOR_BAR(341), // LocatorBarPacket, absent from the generated 2259 packet ID enum
     //CAMERA_SPLINE(MinecraftPacketIds.CameraSplinePacket.getValue()),
     SYNC_WORLD_CLOCKS(MinecraftPacketIds.SyncWorldClocks.getValue()),
     //VOXEL_SHAPES(MinecraftPacketIds.VoxelShapesPacket.getValue()),
@@ -201,7 +202,6 @@ public enum ClientboundBedrockPackets implements ClientboundPacketType {
     // TEXTURE_SHIFT(MinecraftPacketIds.ClientboundTextureShiftPacket.getValue()),
     // CAMERA_SPLINE(MinecraftPacketIds.CameraSpline.getValue()),
     // CAMERA_AIM_ASSIST_ACTOR_PRIORITY(MinecraftPacketIds.CameraAimAssistActorPriority.getValue()),
-    // LOCATOR_BAR(MinecraftPacketIds.LocatorBarPacket.getValue()),
     // ATTRIBUTE_LAYER_SYNC(MinecraftPacketIds.ClientboundAttributeLayerSyncPacket.getValue()),
     // SERVER_STORE_INFO(MinecraftPacketIds.ServerStoreInfo.getValue()),
     // SERVER_PRESENCE_INFO(MinecraftPacketIds.ServerPresenceInfo.getValue());

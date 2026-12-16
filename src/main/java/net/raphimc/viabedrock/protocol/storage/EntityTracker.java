@@ -54,8 +54,15 @@ public class EntityTracker extends StoredObject {
     private final Int2ObjectMap<Long> javaIdToUniqueId = new Int2ObjectOpenHashMap<>();
     private final Object2IntMap<BlockPosition> itemFrames = new Object2IntOpenHashMap<>();
 
+    private final LocatorBarStorage locatorBar;
+
+    public LocatorBarStorage locatorBar() {
+        return this.locatorBar;
+    }
+
     public EntityTracker(final UserConnection user) {
         super(user);
+        this.locatorBar = new LocatorBarStorage(user);
     }
 
     public Entity addEntity(final long uniqueId, final long runtimeId, final String type, final EntityTypes26_4 javaType) {
@@ -191,6 +198,7 @@ public class EntityTracker extends StoredObject {
     }
 
     public void tick() {
+        this.locatorBar.tick(this);
         for (Entity entity : this.entities.values()) {
             if (entity != this.clientPlayerEntity) {
                 entity.tick();
@@ -199,6 +207,7 @@ public class EntityTracker extends StoredObject {
     }
 
     public void prepareForRespawn() {
+        this.locatorBar.clear();
         for (Entity entity : this.entities.values()) {
             entity.remove();
         }
