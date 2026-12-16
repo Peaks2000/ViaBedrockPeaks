@@ -699,7 +699,7 @@ public final class ClientPlayerPackets {
                 clientPlayer.addAuthInputData(swimming ? PlayerAuthInputData.StartSwimming : PlayerAuthInputData.StopSwimming);
             }
 
-            final Position3f positionDelta = clientPlayer.position().subtract(prevPosition);
+            final Position3f positionDelta = clientPlayer.authInputPosition().subtract(prevPosition);
             final Entity vehicle = clientPlayer.clientPredictedVehicle();
             final float[] vehicleVelocity = wrapper.user().getChannel().attr(PlayerFluidInput.VEHICLE_VELOCITY).getAndSet(null);
             final Position3f vehicleMovement = vehicle != null ? clientPlayer.recordVehiclePrediction(vehicle, vehicleVelocity) : null;
@@ -812,7 +812,7 @@ public final class ClientPlayerPackets {
 
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().x()); // pitch
             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().y()); // yaw
-            wrapper.write(BedrockTypes.POSITION_3F, vehicle != null ? vehicle.position() : clientPlayer.position()); // position
+            wrapper.write(BedrockTypes.POSITION_3F, vehicle != null ? vehicle.position() : clientPlayer.authInputPosition()); // position
             final float sneakingSpeed = clientPlayer.syncSneakingSpeed(wrapper.user().get(InventoryTracker.class));
             final Position2f movement = MathUtil.calculateMovementDirections(clientPlayer.authInputData(), clientPlayer.isSneaking() ? sneakingSpeed : 1F);
             final float useSpeed = fluid != null ? fluid.useSpeed() : 1F;
