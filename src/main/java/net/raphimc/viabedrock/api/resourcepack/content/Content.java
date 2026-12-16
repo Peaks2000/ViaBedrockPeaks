@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
@@ -36,7 +37,7 @@ import java.util.zip.ZipOutputStream;
 
 public abstract class Content {
 
-    private final Map<String, Map<String, String>> langCache = new HashMap<>();
+    private final Map<String, Map<String, String>> langCache = new ConcurrentHashMap<>();
 
     public abstract List<String> getFilesShallow(final String path, final String extension);
 
