@@ -202,6 +202,7 @@ public class EntityTracker extends StoredObject {
         for (Entity entity : this.entities.values()) {
             if (entity != this.clientPlayerEntity) {
                 entity.tick();
+                entity.updateLeash(this);
             }
         }
     }

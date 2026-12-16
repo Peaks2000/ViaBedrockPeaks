@@ -36,6 +36,7 @@ import net.raphimc.viabedrock.protocol.model.EntityProperties;
 import net.raphimc.viabedrock.protocol.model.Position3f;
 import net.raphimc.viabedrock.protocol.rewriter.EntityMetadataRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.resourcepack.CustomEntityResourceRewriter.LegacyEntityModel;
+import net.raphimc.viabedrock.protocol.storage.EntityTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 import net.raphimc.viabedrock.protocol.types.entitydata.EntityDataTypesBedrock;
 
@@ -65,6 +66,7 @@ public class Entity {
     protected String name;
     protected int age;
     protected boolean hasBossBar;
+    private int javaLeashHolderId;
     private LegacyEntityModel legacyModel;
     private LegacyEntityDisplay legacyDisplay;
 
@@ -81,6 +83,31 @@ public class Entity {
         this.javaId = javaId;
         this.javaUuid = javaUuid;
         this.javaType = javaType;
+    }
+
+    // Resolve after spawn. The holder can arrive later, or return with a new Java id.
+    public final void updateLeash(final EntityTracker tracker) {
+        int holderId = 0;
+        if (this.hasEntityFlag(ActorFlags.LEASHED)) {
+            final EntityData data = this.entityData.get(ActorDataIds.LEASH_HOLDER);
+            if (data != null && data.value() instanceof Long uid && uid != -1L && uid != this.uniqueId) {
+                final Entity holder = tracker.getEntityByUid(uid);
+                if (holder != null) {
+                    holderId = holder.javaId();
+                }
+            }
+        }
+        if (this.javaLeashHolderId != holderId) {
+            this.sendLeashLink(holderId);
+            this.javaLeashHolderId = holderId;
+        }
+    }
+
+    protected void sendLeashLink(final int holderId) {
+        final PacketWrapper link = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_LINK, this.user);
+        link.write(Types.INT, this.javaId);
+        link.write(Types.INT, holderId); // zero detaches
+        link.send(BedrockProtocol.class);
     }
 
     public void tick() {
