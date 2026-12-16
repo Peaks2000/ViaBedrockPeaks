@@ -48,6 +48,8 @@ public class ResourcePackLoadStateTracker extends StoredObject {
         return thread;
     }, null, true);
     private final CompletableFuture<Void> loadFuture = new CompletableFuture<>();
+    private final TransferTimeout transfer = new TransferTimeout(System.nanoTime());
+    private ScheduledFuture<?> timeout;
     private boolean javaClientAccepted;
     private boolean javaLoadStarted;
 
@@ -73,6 +75,7 @@ public class ResourcePackLoadStateTracker extends StoredObject {
     }
 
     public void addLocalResourcePack(final ResourcePack resourcePack) {
+        this.recordProgress();
         this.resourcePacks.put(resourcePack.key(), resourcePack);
         if (this.remainingResourcePackCount.decrementAndGet() == 0) {
             ViaBedrock.getPlatform().getLogger().log(Level.INFO, "All resource packs have been loaded");
@@ -85,6 +88,8 @@ public class ResourcePackLoadStateTracker extends StoredObject {
     }
 
     public CompletableFuture<Void> loadRequestedResourcePacks() {
+        this.recordProgress();
+        this.checkDownloadTimeout();
         final List<Callable<Void>> asyncTasks = new ArrayList<>();
         final List<ResourcePack.Key> downloadList = Collections.synchronizedList(new ArrayList<>());
         for (Info info : this.requests.values()) {
@@ -166,7 +171,47 @@ public class ResourcePackLoadStateTracker extends StoredObject {
 
     @Override
     public void onRemove() {
+        if (this.timeout != null) this.timeout.cancel(false);
         this.executor.shutdownNow();
+    }
+
+    public void recordProgress() {
+        if (!this.loadFuture.isDone()) this.transfer.progress(System.nanoTime());
+    }
+
+    private void checkDownloadTimeout() {
+        if (this.loadFuture.isDone()) return;
+        final long remaining = this.transfer.remaining(System.nanoTime());
+        if (remaining <= 0) {
+            this.loadFuture.completeExceptionally(new TimeoutException("Bedrock resource pack transfer timed out"));
+        } else {
+            this.timeout = this.user().getChannel().eventLoop().schedule(this::checkDownloadTimeout, remaining, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    public TransferTimeout transfer() {
+        return this.transfer;
+    }
+
+    // Both the protocol and the local HTTP converter must allow the same transfer.
+    // Measure inactivity rather than total time for large packs on slow links.
+    public static final class TransferTimeout {
+        private static final long IDLE = TimeUnit.SECONDS.toNanos(90);
+        private static final long MAX_DURATION = TimeUnit.MINUTES.toNanos(15);
+        private final long start;
+        private volatile long lastProgress;
+
+        public TransferTimeout(final long start) {
+            this.start = this.lastProgress = start;
+        }
+
+        public void progress(final long now) {
+            this.lastProgress = now;
+        }
+
+        public long remaining(final long now) {
+            return Math.min(IDLE - (now - this.lastProgress), MAX_DURATION - (now - this.start));
+        }
     }
 
     public boolean hasJavaClientAccepted() {

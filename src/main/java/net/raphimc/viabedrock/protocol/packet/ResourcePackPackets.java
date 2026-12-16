@@ -46,7 +46,6 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 public final class ResourcePackPackets {
@@ -199,15 +198,14 @@ public final class ResourcePackPackets {
             final ResourcePackDownloadTracker downloadTracker = wrapper.user().get(ResourcePackDownloadTracker.class);
             final ResourcePackDownloadTracker.Download download = downloadTracker.get(key);
             if (download != null) {
-                ViaBedrock.getPlatform().getLogger().log(Level.INFO, "Downloading resource pack chunk " + chunk + "/" + download.chunkSize() + " for " + key);
                 final ResourcePack resourcePack = download.processDataChunk(chunk, data);
+                final ResourcePackLoadStateTracker loadStateTracker = wrapper.user().get(ResourcePackLoadStateTracker.class);
+                if (loadStateTracker != null && data.length > 0) loadStateTracker.recordProgress();
+                ViaBedrock.getPlatform().getLogger().log(Level.INFO, "Received resource pack chunk " + (chunk + 1) + "/" + download.receivedChunks().length + " for " + key);
                 if (resourcePack != null) {
                     downloadTracker.remove(key);
-                    if (download.type() == PackType.Resources) {
-                        final ResourcePackLoadStateTracker loadStateTracker = wrapper.user().get(ResourcePackLoadStateTracker.class);
-                        if (loadStateTracker != null) {
-                            loadStateTracker.addRemoteResourcePack(resourcePack);
-                        }
+                    if (download.type() == PackType.Resources && loadStateTracker != null) {
+                        loadStateTracker.addRemoteResourcePack(resourcePack);
                     }
                 }
             } else {
@@ -254,7 +252,7 @@ public final class ResourcePackPackets {
                     if (tracker == null || !tracker.beginJavaClientLoad()) {
                         break;
                     }
-                    tracker.loadRequestedResourcePacks().orTimeout(90, TimeUnit.SECONDS).whenComplete((ignored, error) ->
+                    tracker.loadRequestedResourcePacks().whenComplete((ignored, error) ->
                         wrapper.user().getChannel().eventLoop().execute(() -> {
                             if (!wrapper.user().getChannel().isActive()
                                 || wrapper.user().get(ResourcePackLoadStateTracker.class) != tracker) {
