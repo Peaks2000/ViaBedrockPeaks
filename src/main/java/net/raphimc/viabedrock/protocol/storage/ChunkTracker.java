@@ -538,8 +538,14 @@ public class ChunkTracker extends StoredObject {
         }
 
         final int sectionIndex = subChunkY + Math.abs(this.minY >> 4);
+        final boolean refresh = this.refreshSubChunks.remove(position);
+        if (sectionIndex < 0 || sectionIndex >= chunk.getSections().length) return false;
+        final BedrockChunkSection section = chunk.getSections()[sectionIndex];
+        // A repeated level chunk may already have supplied this section. Late
+        // requests must not merge it twice or undo newer block updates.
+        if (!refresh && !section.hasPendingBlockUpdates()) return false;
         this.invalidateLightStates(chunkX, subChunkY, chunkZ);
-        if (this.refreshSubChunks.remove(position)) {
+        if (refresh) {
             final BedrockChunkSection replacement = this.handleBlockPalette(other);
             replacement.applyPendingBlockUpdates(this.bedrockAirId());
             chunk.getSections()[sectionIndex] = replacement;
@@ -549,7 +555,6 @@ public class ChunkTracker extends StoredObject {
             return true;
         }
 
-        final BedrockChunkSection section = chunk.getSections()[sectionIndex];
         section.mergeWith(this.handleBlockPalette(other));
         section.applyPendingBlockUpdates(this.bedrockAirId());
         blockEntities.forEach(blockEntity -> chunk.removeBlockEntityAt(blockEntity.position()));

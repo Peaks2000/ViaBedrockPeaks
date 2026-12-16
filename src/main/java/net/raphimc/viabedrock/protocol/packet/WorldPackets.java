@@ -254,14 +254,14 @@ public final class WorldPackets {
             final BedrockChunk previousChunk = chunkTracker.getChunk(chunkX, chunkZ);
             if (previousChunk != null) {
                 chunkTracker.unloadChunk(new ChunkPosition(chunkX, chunkZ));
-                if (previousChunk.isRequestSubChunks()) {
+                if (requestSubChunks && previousChunk.isRequestSubChunks()) {
                     requestSectionCount = endY - startY;
                 }
             }
 
             // Request-mode LevelChunk packets normally embed zero sections. Keep the requested
             // range mergeable so block updates can be queued until each SubChunk response arrives.
-            final BedrockChunk chunk = chunkTracker.createChunk(chunkX, chunkZ, requestSubChunks ? requestSectionCount : sectionCount);
+            final BedrockChunk chunk = chunkTracker.createChunk(chunkX, chunkZ, Math.max(requestSectionCount, sectionCount));
             if (chunk == null) {
                 return;
             }
@@ -270,8 +270,8 @@ public final class WorldPackets {
             final int fRequestSectionCount = requestSectionCount;
             final Consumer<byte[]> dataConsumer = combinedData -> {
                 try {
-                    if (fRequestSectionCount > 0) {
-                        chunkTracker.requestSubChunks(chunkX, chunkZ, startY, MathUtil.clamp(startY + fRequestSectionCount, startY + 1, endY));
+                    if (fRequestSectionCount > sectionCount) {
+                        chunkTracker.requestSubChunks(chunkX, chunkZ, startY + sectionCount, MathUtil.clamp(startY + fRequestSectionCount, startY + 1, endY));
                     }
                     final ByteBuf dataBuf = Unpooled.wrappedBuffer(combinedData);
 
