@@ -63,7 +63,9 @@ public class BlockStateRewriter implements StorableObject {
     public static void addMultiBlockTrait(final CompoundTag trait, final Map<String, Set<Tag>> properties) {
         final int parts = Math.max(2, Math.min(4, trait.getInt("part_count", 2)));
         final Set<Tag> values = new LinkedHashSet<>();
-        for (int i = 0; i < parts; i++) values.add(new IntTag(i));
+        for (int i = 0; i < parts; i++) {
+            values.add(new IntTag(i));
+        }
         properties.put("minecraft:multi_block_part", values);
     }
 
@@ -300,10 +302,6 @@ public class BlockStateRewriter implements StorableObject {
         return this.lightOverrides.getOrDefault(bedrockId, Math.max(ProtocolConstants.JAVA_AIR_ID, this.javaId(bedrockId)));
     }
 
-    // All age variants share one descriptor per species. Only the growing end uses the age state.
-    public record VerticalPlant(int direction, int stem) {
-    }
-
     public VerticalPlant verticalPlant(final int bedrockId) {
         return this.verticalPlants.get(bedrockId);
     }
@@ -359,6 +357,10 @@ public class BlockStateRewriter implements StorableObject {
 
     public String tag(final int bedrockBlockStateId) {
         return this.blockStateTags.get(bedrockBlockStateId);
+    }
+
+    // All age variants share one descriptor per species. Only the growing end uses the age state.
+    public record VerticalPlant(int direction, int stem) {
     }
 
 }

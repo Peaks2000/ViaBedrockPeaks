@@ -200,7 +200,9 @@ public final class ResourcePackPackets {
             if (download != null) {
                 final ResourcePack resourcePack = download.processDataChunk(chunk, data);
                 final ResourcePackLoadStateTracker loadStateTracker = wrapper.user().get(ResourcePackLoadStateTracker.class);
-                if (loadStateTracker != null && data.length > 0) loadStateTracker.recordProgress();
+                if (loadStateTracker != null && data.length > 0) {
+                    loadStateTracker.recordProgress();
+                }
                 ViaBedrock.getPlatform().getLogger().log(Level.INFO, "Received resource pack chunk " + (chunk + 1) + "/" + download.receivedChunks().length + " for " + key);
                 if (resourcePack != null) {
                     downloadTracker.remove(key);

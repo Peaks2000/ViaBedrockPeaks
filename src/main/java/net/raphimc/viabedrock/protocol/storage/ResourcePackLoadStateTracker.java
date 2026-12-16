@@ -171,16 +171,22 @@ public class ResourcePackLoadStateTracker extends StoredObject {
 
     @Override
     public void onRemove() {
-        if (this.timeout != null) this.timeout.cancel(false);
+        if (this.timeout != null) {
+            this.timeout.cancel(false);
+        }
         this.executor.shutdownNow();
     }
 
     public void recordProgress() {
-        if (!this.loadFuture.isDone()) this.transfer.progress(System.nanoTime());
+        if (!this.loadFuture.isDone()) {
+            this.transfer.progress(System.nanoTime());
+        }
     }
 
     private void checkDownloadTimeout() {
-        if (this.loadFuture.isDone()) return;
+        if (this.loadFuture.isDone()) {
+            return;
+        }
         final long remaining = this.transfer.remaining(System.nanoTime());
         if (remaining <= 0) {
             this.loadFuture.completeExceptionally(new TimeoutException("Bedrock resource pack transfer timed out"));
@@ -191,6 +197,23 @@ public class ResourcePackLoadStateTracker extends StoredObject {
 
     public TransferTimeout transfer() {
         return this.transfer;
+    }
+
+    public boolean hasJavaClientAccepted() {
+        return this.javaClientAccepted;
+    }
+
+    public boolean beginJavaClientLoad() {
+        if (this.javaLoadStarted) {
+            return false;
+        }
+        this.javaLoadStarted = true;
+        this.javaClientAccepted = true;
+        return true;
+    }
+
+    public void cancelJavaClientLoad() {
+        this.javaClientAccepted = false;
     }
 
     // Both the protocol and the local HTTP converter must allow the same transfer.
@@ -212,23 +235,6 @@ public class ResourcePackLoadStateTracker extends StoredObject {
         public long remaining(final long now) {
             return Math.min(IDLE - (now - this.lastProgress), MAX_DURATION - (now - this.start));
         }
-    }
-
-    public boolean hasJavaClientAccepted() {
-        return this.javaClientAccepted;
-    }
-
-    public boolean beginJavaClientLoad() {
-        if (this.javaLoadStarted) {
-            return false;
-        }
-        this.javaLoadStarted = true;
-        this.javaClientAccepted = true;
-        return true;
-    }
-
-    public void cancelJavaClientLoad() {
-        this.javaClientAccepted = false;
     }
 
     public record Info(ResourcePack.Key key, byte[] contentKey, String contentId, URL httpUrl) {

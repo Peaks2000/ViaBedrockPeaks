@@ -100,7 +100,9 @@ public class ResourcePackHttpServer {
     }
 
     private static void servePack(final ChannelHandlerContext ctx, final PackRequest packRequest, final ResourcePackLoadStateTracker.TransferTimeout transfer) {
-        if (!ctx.channel().isActive()) return;
+        if (!ctx.channel().isActive()) {
+            return;
+        }
         if (!packRequest.user().getChannel().isActive()) {
             ctx.close();
             return;
