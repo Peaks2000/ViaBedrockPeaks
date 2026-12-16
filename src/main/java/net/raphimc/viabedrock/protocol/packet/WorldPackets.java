@@ -216,7 +216,10 @@ public final class WorldPackets {
             clientPlayer.markJavaDimensionRespawnSent();
             wrapper.cancel();
             clientPlayer.sendPlayerPositionPacketToClient(Relative.NONE);
-            clientPlayer.sendAttribute("minecraft:health"); // Java client always resets health on respawn, but Bedrock client keeps health when switching dimensions
+            // Restore portal health, but don't reopen the death screen before ReadyToSpawn.
+            if (!clientPlayer.isDead()) {
+                clientPlayer.sendAttribute("minecraft:health");
+            }
             clientPlayer.sendEffects(); // Java client always resets effects on respawn. Resend them
             clientPlayer.setAbilities(clientPlayer.abilities()); // Java client always resets abilities on respawn. Resend them
 
