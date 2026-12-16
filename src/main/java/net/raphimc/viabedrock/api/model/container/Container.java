@@ -720,6 +720,12 @@ public abstract class Container {
             for (int index = 0; index < inventory.size(); index++) {
                 destinations.add(new SlotRef(inventory, reverseInventorySlot(index, inventory.size())));
             }
+        } else if (this instanceof HorseContainer horse) {
+            final String identifier = this.user.get(ItemRewriter.class).getItems().inverse().get(sourceItem.identifier());
+            final int slot = horse.equipmentSlot(identifier);
+            if (slot >= 0 && horse.getItem(slot).isEmpty()) {
+                destinations.add(new SlotRef(horse, slot));
+            }
         } else {
             for (int slot = 0; slot < this.size(); slot++) {
                 destinations.add(new SlotRef(this, slot));

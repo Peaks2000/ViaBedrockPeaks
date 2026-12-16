@@ -403,6 +403,12 @@ public final class ClientPlayerPackets {
             wrapper.read(Types.VAR_INT); // data
 
             switch (action) {
+                case OPEN_INVENTORY -> {
+                    // Java sends this command for vehicle inventories. Bedrock resolves the mount from the rider.
+                    if (clientPlayer.isRiding() && !wrapper.user().get(InventoryTracker.class).isAnyScreenOpen()) {
+                        PacketFactory.sendBedrockOpenInventory(wrapper.user());
+                    }
+                }
                 case STOP_SLEEPING -> clientPlayer.sendPlayerActionPacketToServer(PlayerActionType.StopSleeping);
                 case START_SPRINTING, STOP_SPRINTING -> {
                     final boolean sprinting = action == PlayerCommandAction.START_SPRINTING;
