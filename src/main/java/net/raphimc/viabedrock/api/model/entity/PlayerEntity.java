@@ -37,6 +37,7 @@ import net.raphimc.viabedrock.protocol.data.generated.java.Attributes;
 import net.raphimc.viabedrock.protocol.data.generated.java.EntityDataFields;
 import net.raphimc.viabedrock.protocol.model.EntityAttribute;
 import net.raphimc.viabedrock.protocol.model.PlayerAbilities;
+import net.raphimc.viabedrock.protocol.storage.ClientSettingsStorage;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -102,7 +103,9 @@ public class PlayerEntity extends LivingEntity {
 
     public final void sendInitialEntityData() {
         final List<EntityData> entityData = new ArrayList<>();
-        entityData.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.PLAYER_MODE_CUSTOMISATION), VersionedTypes.V26_4.entityDataTypes.byteType, (byte) 0xFF));
+        final ClientSettingsStorage settings = this instanceof ClientPlayerEntity ? this.user.get(ClientSettingsStorage.class) : null;
+        final byte skinParts = settings != null ? (byte) settings.skinParts() : (byte) 0xFF;
+        entityData.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.PLAYER_MODE_CUSTOMISATION), VersionedTypes.V26_4.entityDataTypes.byteType, skinParts));
 
         final PacketWrapper setEntityData = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_DATA, this.user);
         setEntityData.write(Types.VAR_INT, this.javaId); // entity id

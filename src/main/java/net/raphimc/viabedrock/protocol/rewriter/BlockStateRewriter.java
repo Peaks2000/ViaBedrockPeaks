@@ -326,6 +326,11 @@ public class BlockStateRewriter implements StorableObject {
         return paired == state ? fallback : javaStates.getOrDefault(paired, fallback);
     }
 
+    public static boolean isEmptyPortalFrame(final BlockState state) {
+        return state != null && "minecraft:end_portal_frame".equals(state.namespacedIdentifier())
+            && state.hasProperty("end_portal_eye_bit", "0");
+    }
+
     public static BlockState pairDoorHalves(final BlockState state, final BlockState neighbor) {
         if (state == null || neighbor == null || !state.identifier().endsWith("_door")
             || !state.namespacedIdentifier().equals(neighbor.namespacedIdentifier())) {

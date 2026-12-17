@@ -41,6 +41,7 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PacketViolat
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PacketViolationType;
 import net.raphimc.viabedrock.protocol.storage.ChannelStorage;
 import net.raphimc.viabedrock.protocol.storage.ClientSettingsStorage;
+import net.raphimc.viabedrock.protocol.storage.EntityTracker;
 import net.raphimc.viabedrock.protocol.storage.PacketSyncStorage;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
@@ -120,8 +121,15 @@ public final class MultiStatePackets {
         final boolean textFiltering = wrapper.read(Types.BOOLEAN); // text filtering
         final boolean allowsListing = wrapper.read(Types.BOOLEAN); // allows listing
         final int particleStatus = wrapper.read(Types.VAR_INT); // particle status
+        final ClientSettingsStorage previous = wrapper.user().get(ClientSettingsStorage.class);
         wrapper.user().put(new ClientSettingsStorage(locale, viewDistance, chatVisibility, chatColors, skinParts, mainHand, textFiltering, allowsListing, particleStatus));
 
+        if (previous != null && previous.skinParts() != skinParts && wrapper.getPacketType() == ServerboundBedrockPackets.REQUEST_CHUNK_RADIUS) {
+            final EntityTracker entities = wrapper.user().get(EntityTracker.class);
+            if (entities != null && entities.getClientPlayer() != null && entities.getClientPlayer().isInitiallySpawned()) {
+                entities.getClientPlayer().sendInitialEntityData();
+            }
+        }
         wrapper.write(BedrockTypes.VAR_INT, (int) viewDistance); // radius
         wrapper.write(Types.BYTE, ProtocolConstants.BEDROCK_REQUEST_CHUNK_RADIUS_MAX_RADIUS); // max radius
     };

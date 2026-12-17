@@ -215,6 +215,11 @@ public final class WorldPackets {
             final int keepData = change.respawning() ? 0 : RespawnKeepFlag.ENTITY_DATA.getBit();
             wrapper.write(Types.BYTE, (byte) (RespawnKeepFlag.ATTRIBUTE_MODIFIERS.getBit() | keepData));
             wrapper.send(BedrockProtocol.class);
+            if (change.respawning()) {
+                // Clearing the dead player's metadata also resets Java's skin layer mask.
+                // Restore only model customization, never the old zero health.
+                clientPlayer.sendInitialEntityData();
+            }
             clientPlayer.markJavaDimensionRespawnSent();
             wrapper.cancel();
             clientPlayer.sendPlayerPositionPacketToClient(Relative.NONE);

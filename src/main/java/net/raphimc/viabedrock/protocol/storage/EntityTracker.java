@@ -46,6 +46,10 @@ import java.util.logging.Level;
 
 public class EntityTracker extends StoredObject {
 
+    // EnderDragon.recreateFromPacket assigns the next eight consecutive Java IDs
+    // to client-side parts. Bedrock accepts attacks on the single parent actor.
+    private static final int DRAGON_PARTS = 8;
+    private final Int2ObjectMap<Entity> dragonParts = new Int2ObjectOpenHashMap<>();
     private final AtomicInteger idCounter = new AtomicInteger(2);
 
     private ClientPlayerEntity clientPlayerEntity = null;
@@ -67,14 +71,15 @@ public class EntityTracker extends StoredObject {
 
     public Entity addEntity(final long uniqueId, final long runtimeId, final String type, final EntityTypes26_4 javaType) {
         final UUID javaUuid = UUID.randomUUID();
+        final int javaId = this.idCounter.getAndAdd(javaType == EntityTypes26_4.ENDER_DRAGON ? 1 + DRAGON_PARTS : 1);
         if (javaType.isOrHasParent(EntityTypes26_4.ABSTRACT_HORSE)) {
-            return this.addEntity(new AbstractHorseEntity(this.user(), uniqueId, runtimeId, type, this.getNextJavaEntityId(), javaUuid, javaType));
+            return this.addEntity(new AbstractHorseEntity(this.user(), uniqueId, runtimeId, type, javaId, javaUuid, javaType));
         } else if (javaType.isOrHasParent(EntityTypes26_4.MOB)) {
-            return this.addEntity(new MobEntity(this.user(), uniqueId, runtimeId, type, this.getNextJavaEntityId(), javaUuid, javaType));
+            return this.addEntity(new MobEntity(this.user(), uniqueId, runtimeId, type, javaId, javaUuid, javaType));
         } else if (javaType.isOrHasParent(EntityTypes26_4.LIVING_ENTITY)) {
-            return this.addEntity(new LivingEntity(this.user(), uniqueId, runtimeId, type, this.getNextJavaEntityId(), javaUuid, javaType));
+            return this.addEntity(new LivingEntity(this.user(), uniqueId, runtimeId, type, javaId, javaUuid, javaType));
         } else {
-            return this.addEntity(new Entity(this.user(), uniqueId, runtimeId, type, this.getNextJavaEntityId(), javaUuid, javaType));
+            return this.addEntity(new Entity(this.user(), uniqueId, runtimeId, type, javaId, javaUuid, javaType));
         }
     }
 
@@ -109,6 +114,11 @@ public class EntityTracker extends StoredObject {
             ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Duplicate entity runtime ID: " + entity.runtimeId());
         }
 
+        if (entity.javaType() == EntityTypes26_4.ENDER_DRAGON) {
+            for (int part = 1; part <= DRAGON_PARTS; part++) {
+                this.dragonParts.put(entity.javaId() + part, entity);
+            }
+        }
         if (updateTeam && entity instanceof PlayerEntity player) {
             player.createTeam();
         }
@@ -131,6 +141,11 @@ public class EntityTracker extends StoredObject {
         this.entities.remove(entity.uniqueId());
         this.runtimeIdToUniqueId.remove(entity.runtimeId());
         this.javaIdToUniqueId.remove(entity.javaId());
+        if (entity.javaType() == EntityTypes26_4.ENDER_DRAGON) {
+            for (int part = 1; part <= DRAGON_PARTS; part++) {
+                this.dragonParts.remove(entity.javaId() + part);
+            }
+        }
         entity.remove();
     }
 
@@ -224,6 +239,11 @@ public class EntityTracker extends StoredObject {
 
     public Entity getEntityByUid(final long uniqueId) {
         return this.entities.get(uniqueId);
+    }
+
+    public Entity getAttackTarget(final int javaId) {
+        final Entity entity = this.getEntityByJid(javaId);
+        return entity != null ? entity : this.dragonParts.get(javaId);
     }
 
     public Entity getEntityByJid(final int javaId) {

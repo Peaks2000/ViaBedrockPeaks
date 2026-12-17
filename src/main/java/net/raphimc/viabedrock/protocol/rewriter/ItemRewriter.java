@@ -30,6 +30,9 @@ import com.viaversion.viaversion.api.minecraft.data.StructuredDataContainer;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.minecraft.item.StructuredItem;
+import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
+import com.viaversion.viaversion.api.minecraft.item.data.PotionEffect;
+import com.viaversion.viaversion.api.minecraft.item.data.PotionEffectData;
 import com.viaversion.viaversion.api.type.OptionalType;
 import com.viaversion.viaversion.api.type.Type;
 import com.viaversion.viaversion.libs.fastutil.ints.Int2ObjectMap;
@@ -161,6 +164,27 @@ public class ItemRewriter extends StoredObject {
         return 0;
     }
 
+    // The mapping file uses legacy item tags. Java now identifies potions by registry ID
+    // inside the potion_contents component, including in the creative catalog.
+    public static PotionContents potionContents(final CompoundTag tag, final BedrockMappingData mappings) {
+        final Integer potion = mappings.getJavaPotion(tag.getString("Potion", ""));
+        if (potion != null) {
+            return new PotionContents(potion, null, new PotionEffect[0]);
+        }
+        // Bedrock's Potion of Decay has no corresponding Java base potion.
+        final var effects = tag.getListTag("custom_potion_effects", CompoundTag.class);
+        if (effects == null || effects.size() != 1) {
+            return null;
+        }
+        final CompoundTag effect = effects.get(0);
+        final Integer effectId = mappings.getJavaEffects().get(effect.getString("id", ""));
+        if (effectId == null) {
+            return null;
+        }
+        final PotionEffectData details = new PotionEffectData(effect.getInt("amplifier"), effect.getInt("duration"), false, true, true, null);
+        return new PotionContents(null, tag.getInt("CustomPotionColor"), new PotionEffect[]{new PotionEffect(effectId, details)});
+    }
+
     public Item javaItem(final BedrockItem bedrockItem) {
         if (bedrockItem.isEmpty()) {
             return StructuredItem.empty();
@@ -219,9 +243,12 @@ public class ItemRewriter extends StoredObject {
         final Item javaItem;
         if (javaItemMapping != null) {
             final StructuredDataContainer data = ProtocolConstants.createStructuredDataContainer();
-            if (javaItemMapping.overrideTag() != null) {
-                // javaTag.setValue(this.overrideTag.copy().getValue());
-                // TODO: Update: Fix this
+            if (javaItemMapping.overrideTag() != null && (identifier.equals("minecraft:potion")
+                || identifier.equals("minecraft:splash_potion") || identifier.equals("minecraft:lingering_potion"))) {
+                final PotionContents contents = potionContents(javaItemMapping.overrideTag(), BedrockProtocol.MAPPINGS);
+                if (contents != null) {
+                    data.set(StructuredDataKey.POTION_CONTENTS1_21_2, contents);
+                }
             }
             if (javaItemMapping.name() != null) {
                 final ResourcePackStorage resourcePackStorage = this.user().get(ResourcePackStorage.class);

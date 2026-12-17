@@ -46,6 +46,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     private final Deque<PendingPlacement> pendingPlacements = new ArrayDeque<>();
     private final Deque<RecentBlockSound> recentPlacementSounds = new ArrayDeque<>();
     private final Deque<RecentBlockSound> recentBreakSounds = new ArrayDeque<>();
+    private final Deque<RecentBlockSound> breakSoundEvents = new ArrayDeque<>();
+    private final Deque<RecentBlockSound> portalEyes = new ArrayDeque<>();
     private final Deque<RecentBlockSound> doorSounds = new ArrayDeque<>();
     private int highestRequestedAcknowledgement;
     private int lastSentAcknowledgement;
@@ -128,15 +130,19 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             sequence, clickedPosition, expectedUpdatePosition, predictedBlockState, nowNanos, kind
         );
         this.pendingPlacements.addLast(pending);
-        final Deque<RecentBlockSound> sounds = kind == PredictionKind.PLACEMENT
-            ? this.recentPlacementSounds : this.recentBreakSounds;
-        this.rememberSound(sounds, clickedPosition, expectedUpdatePosition, nowNanos);
+        if (kind == PredictionKind.PLACEMENT) {
+            this.rememberSound(this.recentPlacementSounds, clickedPosition, expectedUpdatePosition, nowNanos);
+        } else {
+            this.rememberInstantBreakSound(clickedPosition, nowNanos);
+        }
         return pending;
     }
 
     /** Creative predicts the break on START and does not send STOP for that block. */
     public void rememberInstantBreakSound(final BlockPosition position, final long nowNanos) {
+        // Each packet channel can independently echo the same predicted break.
         this.rememberSound(this.recentBreakSounds, position, position, nowNanos);
+        this.rememberSound(this.breakSoundEvents, position, position, nowNanos);
     }
 
     private void rememberSound(final Deque<RecentBlockSound> sounds, final BlockPosition clickedPosition,
@@ -275,6 +281,18 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         return this.consumeSound(this.recentBreakSounds, position, nowNanos);
     }
 
+    public boolean consumeBreakSoundEvent(final BlockPosition position, final long nowNanos) {
+        return this.consumeSound(this.breakSoundEvents, position, nowNanos);
+    }
+
+    public void rememberPortalEye(final BlockPosition position, final long nowNanos) {
+        this.rememberSound(this.portalEyes, position, position, nowNanos);
+    }
+
+    public boolean consumePortalEye(final BlockPosition position, final long nowNanos) {
+        return this.consumeSound(this.portalEyes, position, nowNanos);
+    }
+
     public void rememberDoor(final BlockPosition position, final int offset, final long now) {
         this.rememberSound(this.doorSounds, position, new BlockPosition(position.x(), position.y() + offset, position.z()), now);
     }
@@ -287,6 +305,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.doorSounds.clear();
         this.recentPlacementSounds.clear();
         this.recentBreakSounds.clear();
+        this.breakSoundEvents.clear();
+        this.portalEyes.clear();
         for (PendingPlacement pending : this.pendingPlacements) {
             pending.predictedBlockState = 0;
             pending.sourceStack = null;
@@ -332,6 +352,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     public Expiration expire(final long nowNanos) {
         this.pruneRecentSounds(this.recentPlacementSounds, nowNanos);
         this.pruneRecentSounds(this.recentBreakSounds, nowNanos);
+        this.pruneRecentSounds(this.breakSoundEvents, nowNanos);
+        this.pruneRecentSounds(this.portalEyes, nowNanos);
         final Set<BlockPosition> resyncPositions = new LinkedHashSet<>();
         for (PendingPlacement pending : this.pendingPlacements) {
             if (!pending.resolved && nowNanos - pending.startedAtNanos >= this.timeoutNanos) {

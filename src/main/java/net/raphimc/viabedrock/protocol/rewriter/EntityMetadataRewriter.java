@@ -62,6 +62,11 @@ public final class EntityMetadataRewriter {
             || type.is(EntityTypes26_4.ZOMBIE) || type.is(EntityTypes26_4.ZOGLIN) || type.is(EntityTypes26_4.PIGLIN);
     }
 
+    public static BlockPosition crystalBeamTarget(final BlockPosition target) {
+        // Bedrock sends the zero vector for a crystal with no beam, including on spawn.
+        return target.x() == 0 && target.y() == 0 && target.z() == 0 ? null : target;
+    }
+
     static float javaMobScale(final EntityTypes26_4 type, final boolean baby, final float scale) {
         // Java's baby model already supplies age-specific dimensions. Only remove the
         // standard Bedrock half-size multiplier, preserving other server-defined scales.
@@ -713,7 +718,7 @@ public final class EntityMetadataRewriter {
             }
             case BLOCK_TARGET -> {
                 if (entity.javaType().is(EntityTypes26_4.END_CRYSTAL)) {
-                    final BlockPosition blockPosition = (BlockPosition) entityData.getValue(); // TODO: Test
+                    final BlockPosition blockPosition = crystalBeamTarget((BlockPosition) entityData.getValue());
 
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.BEAM_TARGET), VersionedTypes.V26_4.entityDataTypes().optionalBlockPositionType, blockPosition));
                 } else {

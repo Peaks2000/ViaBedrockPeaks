@@ -317,8 +317,12 @@ public final class InteractionPackets {
         final PacketWrapper transactionPacket = PacketWrapper.create(ServerboundBedrockPackets.INVENTORY_TRANSACTION, wrapper.user());
 
         BedrockItem predictedToItem = heldItem.copy();
-        // This is not entirely correct, but at least it's more accurate than not sending actions or sending the original item data.
-        if ((boatPlacement || predictedToItem.blockRuntimeId() != 0) && clientPlayer.javaGameMode() != GameMode.CREATIVE) {
+        final boolean insertingEye = "minecraft:ender_eye".equals(wrapper.user().get(ItemRewriter.class).getItems().inverse().get(heldItem.identifier()))
+            && BlockStateRewriter.isEmptyPortalFrame(wrapper.user().get(BlockStateRewriter.class).blockState(clickedState));
+        if (insertingEye) {
+            wrapper.user().get(BlockPlacementPredictionTracker.class).rememberPortalEye(position, System.nanoTime());
+        }
+        if ((boatPlacement || insertingEye || predictedToItem.blockRuntimeId() != 0) && clientPlayer.javaGameMode() != GameMode.CREATIVE) {
             predictedToItem.setAmount(predictedToItem.amount() - 1);
         }
         if (predictedToItem.amount() <= 0) {

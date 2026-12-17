@@ -11,11 +11,15 @@ package net.raphimc.viabedrock.protocol.storage;
 
 import com.viaversion.viaversion.api.connection.StoredObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /** Caches the server-advertised creative items and their network IDs. */
 public final class CreativeContentStorage extends StoredObject {
@@ -47,6 +51,7 @@ public final class CreativeContentStorage extends StoredObject {
 
         final Item normalizedRequestedItem = requestedItem.copy();
         normalizedRequestedItem.setAmount(1);
+        final var potion = requestedItem.dataContainer().get(StructuredDataKey.POTION_CONTENTS1_21_2);
         CreativeItem identifierFallback = null;
         for (CreativeItem creativeItem : this.items) {
             if (creativeItem.javaItem().identifier() != requestedItem.identifier()) {
@@ -55,11 +60,25 @@ public final class CreativeContentStorage extends StoredObject {
             if (creativeItem.javaItem().equals(normalizedRequestedItem)) {
                 return creativeItem.withAmount(requestedItem.amount());
             }
+            // Bottle IDs are shared by every effect. A missing variant must not turn into water.
+            if (!samePotion(potion, creativeItem.javaItem().dataContainer().get(StructuredDataKey.POTION_CONTENTS1_21_2))) {
+                continue;
+            }
             if (identifierFallback == null) {
                 identifierFallback = creativeItem;
             }
         }
         return identifierFallback != null ? identifierFallback.withAmount(requestedItem.amount()) : null;
+    }
+
+    // PotionContents is a record with an array component. The default equality test
+    // compares array identities even for two separately decoded empty effect lists.
+    private static boolean samePotion(final PotionContents requested, final PotionContents offered) {
+        return requested == offered || requested != null && offered != null
+            && Objects.equals(requested.potion(), offered.potion())
+            && Objects.equals(requested.customColor(), offered.customColor())
+            && Objects.equals(requested.customName(), offered.customName())
+            && Arrays.equals(requested.customEffects(), offered.customEffects());
     }
 
     public record CreativeItem(int networkId, BedrockItem bedrockItem, Item javaItem) {

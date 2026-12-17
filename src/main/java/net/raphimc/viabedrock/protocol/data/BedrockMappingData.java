@@ -115,6 +115,7 @@ public class BedrockMappingData extends MappingDataBase {
     // Items
     private ItemUpgrader bedrockItemUpgrader;
     private BiMap<String, Integer> javaItems;
+    private final Map<String, Integer> javaPotions = new HashMap<>();
     private Set<String> bedrockBlockItems;
     private Set<String> bedrockMetaItems;
     private Map<String, Set<String>> bedrockItemTags;
@@ -424,6 +425,11 @@ public class BedrockMappingData extends MappingDataBase {
 
         { // Items
             this.bedrockItemUpgrader = new ItemUpgrader();
+
+            final JsonArray potions = javaViaMappingJson.getAsJsonArray("potions");
+            for (int i = 0; i < potions.size(); i++) {
+                this.javaPotions.put(Key.namespaced(potions.get(i).getAsString()), i);
+            }
 
             final JsonArray javaItemsJson = javaViaMappingJson.get("items").getAsJsonArray();
             this.javaItems = HashBiMap.create(javaItemsJson.size());
@@ -1291,6 +1297,10 @@ public class BedrockMappingData extends MappingDataBase {
 
     public ItemUpgrader getBedrockItemUpgrader() {
         return this.bedrockItemUpgrader;
+    }
+
+    public Integer getJavaPotion(final String identifier) {
+        return this.javaPotions.get(identifier);
     }
 
     public BiMap<String, Integer> getJavaItems() {

@@ -20,6 +20,7 @@ package net.raphimc.viabedrock.protocol.packet;
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.FloatTag;
 import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.BlockFace;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.minecraft.Holder;
 import com.viaversion.viaversion.api.minecraft.Particle;
@@ -220,6 +221,15 @@ public final class WorldEffectPackets {
             final long entityUniqueId = wrapper.read(BedrockTypes.LONG_LE); // entity unique id
             wrapper.read(BedrockTypes.OPTIONAL_POSITION_3F); // fire at position
 
+            if (!isGlobal && "block.end_portal_frame.fill".equals(soundEvent)) {
+                confirmPortalEye(wrapper.user(), position);
+            }
+            if (!isGlobal && "break".equals(soundEvent) && data != -1
+                && (isMissingEntityUniqueId(entityUniqueId) || entityUniqueId == wrapper.user().get(EntityTracker.class).getClientPlayer().uniqueId())
+                && wrapper.user().get(BlockPlacementPredictionTracker.class).consumeBreakSoundEvent(levelEventBlockPosition(position), System.nanoTime())) {
+                wrapper.cancel();
+                return;
+            }
             if (("door.open".equals(soundEvent) || "door.close".equals(soundEvent)) && !isGlobal
                 && (entityUniqueId == -1L || entityUniqueId == 0L || entityUniqueId == wrapper.user().get(EntityTracker.class).getClientPlayer().uniqueId())
                 && wrapper.user().get(BlockPlacementPredictionTracker.class).consumeDoor(levelEventBlockPosition(position), System.nanoTime())) {
@@ -260,7 +270,6 @@ public final class WorldEffectPackets {
                     wrapper.cancel();
                     return;
                 }
-                // TODO: I suspect block break sounds are sent by the server as well
                 default -> {
                     configuredSound = tryFindSound(wrapper.user(), soundEvent, data, entityIdentifier, isBabyMob);
                     if (configuredSound == null) { // Fallback for some special handled sounds
@@ -770,6 +779,27 @@ public final class WorldEffectPackets {
 
     public static boolean allPlayersSleeping(final int playerCount, final int sleepingPlayerCount) {
         return playerCount > 0 && sleepingPlayerCount >= playerCount;
+    }
+
+    private static void confirmPortalEye(final UserConnection user, final Position3f sound) {
+        // The host sends the fill event at the top of the frame. Only repair the
+        // clicked frame after confirmation, never infer portal activation from use.
+        final BlockPosition frame = levelEventBlockPosition(sound).getRelative(BlockFace.BOTTOM);
+        if (!user.get(BlockPlacementPredictionTracker.class).consumePortalEye(frame, System.nanoTime())) {
+            return;
+        }
+        final ChunkTracker chunks = user.get(ChunkTracker.class);
+        final BlockStateRewriter states = user.get(BlockStateRewriter.class);
+        final BlockState current = states.blockState(chunks.getBlockState(frame));
+        if (BlockStateRewriter.isEmptyPortalFrame(current)) {
+            final int filled = states.bedrockId(current.withProperty("end_portal_eye_bit", "1"));
+            if (filled != -1) {
+                final var update = chunks.handleBlockChange(frame, 0, filled);
+                if (update != null) {
+                    PacketFactory.sendJavaBlockUpdate(user, frame, update.keyInt());
+                }
+            }
+        }
     }
 
     public static BlockPosition levelEventBlockPosition(final Position3f position) {
