@@ -100,42 +100,43 @@ public final class InteractionPackets {
             return true;
         }
 
-        final BedrockItem droppedItem = currentItem.copy();
-        if (action == PlayerActionAction.DROP_ITEM) {
-            droppedItem.setAmount(1);
-        }
-
-        BedrockItem remainingItem = currentItem.copy();
-        if (action == PlayerActionAction.DROP_ITEM && currentItem.amount() > 1) {
-            remainingItem.setAmount(currentItem.amount() - 1);
-        } else {
-            remainingItem = BedrockItem.empty();
-        }
-
+        final int slot = inventory.getSelectedHotbarSlot();
+        final List<InventoryActionData> actions = hotbarDrop(slot, currentItem, action == PlayerActionAction.DROP_ALL_ITEMS);
         final BedrockInventoryTransaction transaction = new BedrockInventoryTransaction(
-            0,
-            null,
-            List.of(
-                new InventoryActionData(
-                    new InventorySource(InventorySourceType.World_Interaction, ContainerID.CONTAINER_ID_NONE.getValue(), InventorySourceFlags.No_Flag),
-                    0,
-                    BedrockItem.empty(),
-                    droppedItem
-                ),
-                new InventoryActionData(
-                    new InventorySource(InventorySourceType.Container_Inventory, ContainerID.CONTAINER_ID_INVENTORY.getValue(), InventorySourceFlags.No_Flag),
-                    inventory.getSelectedHotbarSlot(),
-                    currentItem,
-                    remainingItem
-                )
-            ),
-            ComplexInventoryTransaction_Type.NormalTransaction,
+            0, null, actions, ComplexInventoryTransaction_Type.NormalTransaction,
             new InventoryTransactionData.NormalTransactionData()
         );
         final PacketWrapper transactionPacket = PacketWrapper.create(ServerboundBedrockPackets.INVENTORY_TRANSACTION, wrapper.user());
         transactionPacket.write(transactionRewriter.getInventoryTransactionType(), transaction);
         transactionPacket.sendToServer(BedrockProtocol.class);
+        // Accepted drops may have no slot echo. Base the next Q on the remainder
+        // without sending an equipment change. Server slot updates still take priority.
+        inventory.setPredictedItem(slot, actions.get(0).toItem());
         return true;
+    }
+
+    static List<InventoryActionData> hotbarDrop(final int slot, final BedrockItem held, final boolean wholeStack) {
+        final BedrockItem dropped = held.copy();
+        final BedrockItem remaining;
+        if (wholeStack || held.amount() == 1) {
+            remaining = BedrockItem.empty();
+        } else {
+            dropped.setAmount(1);
+            remaining = held.copy();
+            remaining.setAmount(held.amount() - 1);
+        }
+
+        // Geyser reads the source slot from the first action and the world drop from the second.
+        return List.of(
+            new InventoryActionData(
+                new InventorySource(InventorySourceType.Container_Inventory, ContainerID.CONTAINER_ID_INVENTORY.getValue(), InventorySourceFlags.No_Flag),
+                slot, held, remaining
+            ),
+            new InventoryActionData(
+                new InventorySource(InventorySourceType.World_Interaction, ContainerID.CONTAINER_ID_NONE.getValue(), InventorySourceFlags.No_Flag),
+                0, BedrockItem.empty(), dropped
+            )
+        );
     }
 
     public static void register(final BedrockProtocol protocol) {
