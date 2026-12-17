@@ -858,6 +858,14 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     private boolean preMove(final Position3f newPosition, final Position3f newRotation, final boolean newOnGround,
                             final boolean newHorizontalCollision) {
+        // Java acknowledges the absolute host teleport before sending moves from
+        // the destination. In-flight moves still belong to the previous location.
+        // Recording one here would replay the teleport itself on a late correction.
+        // Local correction IDs are independent and must not end this wait.
+        if (this.bedrockTeleportId != 0) {
+            return false;
+        }
+
         final ChunkTracker chunkTracker = this.user.get(ChunkTracker.class);
 
         // Allow position packet which is sent immediately after confirming a teleport
