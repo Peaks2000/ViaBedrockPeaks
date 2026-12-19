@@ -20,6 +20,11 @@ package net.raphimc.viabedrock.api.resourcepack;
 import com.viaversion.viaversion.libs.gson.JsonArray;
 import com.viaversion.viaversion.libs.gson.JsonElement;
 import com.viaversion.viaversion.libs.gson.JsonObject;
+import com.viaversion.viaversion.libs.gson.JsonSyntaxException;
+import com.viaversion.viaversion.libs.gson.Strictness;
+import com.viaversion.viaversion.libs.gson.stream.JsonReader;
+import com.viaversion.viaversion.libs.gson.stream.JsonToken;
+import com.viaversion.viaversion.util.GsonUtil;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.resourcepack.content.Content;
 import net.raphimc.viabedrock.api.resourcepack.content.InMemoryContent;
@@ -30,6 +35,8 @@ import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
@@ -79,7 +86,7 @@ public class ResourcePack {
             if (manifestPath == null) {
                 throw new IllegalStateException("Missing manifest.json");
             }
-            final JsonObject manifestJson = content.getJson(manifestPath);
+            final JsonObject manifestJson = readManifest(content, manifestPath);
             final int formatVersion = manifestJson.get("format_version").getAsInt();
             if (formatVersion < 1 || formatVersion > 3) {
                 throw new IllegalStateException("Unsupported format version: " + formatVersion);
@@ -108,6 +115,26 @@ public class ResourcePack {
             this.content = content;
         } catch (final Throwable e) {
             throw new RuntimeException("Failed to parse resource pack", e);
+        }
+    }
+
+    private static JsonObject readManifest(final Content content, final String path) {
+        try {
+            return content.getJson(path);
+        } catch (final JsonSyntaxException original) {
+            // Some Bedrock packs end with comments. Gson restores strictness before its
+            // end-of-document check. Relax only that check, never the manifest body.
+            final var gson = GsonUtil.getGson();
+            try (final JsonReader reader = gson.newJsonReader(new StringReader(content.getString(path).trim()))) {
+                final JsonObject manifest = gson.fromJson(reader, JsonObject.class);
+                reader.setStrictness(Strictness.LENIENT);
+                if (manifest != null && reader.peek() == JsonToken.END_DOCUMENT) {
+                    return manifest;
+                }
+            } catch (final IOException | JsonSyntaxException ignored) {
+                // Preserve the original failure and its source location.
+            }
+            throw original;
         }
     }
 
