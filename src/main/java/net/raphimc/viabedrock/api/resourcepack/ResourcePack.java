@@ -125,7 +125,7 @@ public class ResourcePack {
             // Some Bedrock packs end with comments. Gson restores strictness before its
             // end-of-document check. Relax only that check, never the manifest body.
             final var gson = GsonUtil.getGson();
-            try (final JsonReader reader = gson.newJsonReader(new StringReader(content.getString(path).trim()))) {
+            try (JsonReader reader = gson.newJsonReader(new StringReader(content.getString(path).trim()))) {
                 final JsonObject manifest = gson.fromJson(reader, JsonObject.class);
                 reader.setStrictness(Strictness.LENIENT);
                 if (manifest != null && reader.peek() == JsonToken.END_DOCUMENT) {
