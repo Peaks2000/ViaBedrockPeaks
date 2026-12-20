@@ -767,15 +767,19 @@ public final class ClientPlayerPackets {
             final Position3f velocity;
             if (vehicleMovement != null) {
                 velocity = vehicleMovement;
-            } else if (clientPlayer.dimensionChangeInfo() != null || clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Flying)) {
+            } else if (clientPlayer.dimensionChangeInfo() != null) {
                 velocity = positionDelta;
+            } else if (clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Flying)) {
+                // Flight braking changes the next tick's momentum after the player moves.
+                // Standalone Java clients only provide the distance travelled.
+                velocity = fluid != null ? fluid.velocity() : positionDelta;
             } else if (fluid != null && (fluid.inFluid() || fluid.climbing() || fluid.waterContact()
                 || !clientPlayer.isOnClimbable() && !clientPlayer.isGliding()
                     && !clientPlayer.effects().containsKey("minecraft:levitation")
                     && !clientPlayer.effects().containsKey("minecraft:slow_falling"))) {
                 // Use Java's post-collision velocity. Travel distance can include a step up
                 // or partial movement before impact, neither of which is momentum.
-                velocity = new Position3f(fluid.velocityX(), fluid.velocityY(), fluid.velocityZ());
+                velocity = fluid.velocity();
             } else if (fluid == null && clientPlayer.isOnClimbable() && positionDelta.y() > 0F) {
                 final boolean straightLadderAscent = !clientPlayer.isRiding()
                     && clientPlayer.isOnLadder() && clientPlayer.inputFlags().contains(InputFlag.JUMP)

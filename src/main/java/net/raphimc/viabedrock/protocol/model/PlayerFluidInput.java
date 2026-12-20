@@ -18,6 +18,10 @@ public record PlayerFluidInput(boolean swimming, boolean inFluid, float velocity
     public static final AttributeKey<double[]> RIDER_POSITION = AttributeKey.valueOf("viafabricplus:rider_position");
     public static final AttributeKey<float[]> VEHICLE_VELOCITY = AttributeKey.valueOf("viafabricplus:vehicle_velocity");
 
+    public Position3f velocity() {
+        return new Position3f(this.velocityX, this.velocityY, this.velocityZ);
+    }
+
     public boolean surfaceStroke(final Set<InputFlag> keys) {
         return this.swimming && this.inFluid && this.waterContact && !this.climbing
             && keys.contains(InputFlag.FORWARD) && keys.contains(InputFlag.SPRINT) && keys.contains(InputFlag.JUMP)
