@@ -38,17 +38,18 @@ public class ResourcePackDownloadTracker implements StorableObject {
     private long totalChunks;
     private long receivedChunks;
 
-    public record Progress(long received, long total) {
-    }
-
     public static Progress progress(final Channel channel) {
-        if (!channel.hasAttr(PROGRESS)) return null;
+        if (!channel.hasAttr(PROGRESS)) {
+            return null;
+        }
         final long[] snapshot = channel.attr(PROGRESS).get();
         return snapshot == null ? null : new Progress(snapshot[0], snapshot[1]);
     }
 
     public static void clearProgress(final Channel channel) {
-        if (channel.hasAttr(PROGRESS)) channel.attr(PROGRESS).set(null);
+        if (channel.hasAttr(PROGRESS)) {
+            channel.attr(PROGRESS).set(null);
+        }
     }
 
     public void publishProgress(final Channel channel) {
@@ -65,7 +66,9 @@ public class ResourcePackDownloadTracker implements StorableObject {
         if (previous != null) {
             this.totalChunks -= previous.receivedChunks().length;
             for (boolean received : previous.receivedChunks()) {
-                if (received) this.receivedChunks--;
+                if (received) {
+                    this.receivedChunks--;
+                }
             }
         }
         this.totalChunks += download.receivedChunks().length;
@@ -84,6 +87,9 @@ public class ResourcePackDownloadTracker implements StorableObject {
 
     public void remove(final String key) {
         this.downloads.remove(key);
+    }
+
+    public record Progress(long received, long total) {
     }
 
     public record Download(byte[] hash, boolean premium, PackType type, long chunkSize, boolean[] receivedChunks, byte[] data) {

@@ -968,7 +968,9 @@ public class ClientPlayerEntity extends PlayerEntity {
         return false;
     }
 
-    private enum EndCredits { IDLE, SHOWING, AWAITING_TRANSFER }
+    private enum EndCredits {
+        IDLE, SHOWING, AWAITING_TRANSFER
+    }
 
     public record DimensionChangeInfo(Long loadingScreenId, boolean respawning) {
 
