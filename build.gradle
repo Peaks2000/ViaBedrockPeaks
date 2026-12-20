@@ -155,3 +155,6 @@ registerToolTask("testChunkBlockModels", "net.raphimc.viabedrock.protocol.rewrit
 
 registerToolTask("testBlockPalette", "net.raphimc.viabedrock.protocol.rewriter.BlockPaletteTest",
     "Verifies runtime block IDs with and without vanilla block definitions")
+
+registerToolTask("testInteractionMarkers", "net.raphimc.viabedrock.protocol.packet.InteractionMarkerTest",
+    "Checks custom interaction marker dimensions and ordinary mob fallback")

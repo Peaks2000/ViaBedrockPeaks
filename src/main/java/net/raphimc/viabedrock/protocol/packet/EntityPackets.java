@@ -51,6 +51,7 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.Direction;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorFlags;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.*;
 import net.raphimc.viabedrock.protocol.data.enums.java.AnimateAction;
 import net.raphimc.viabedrock.protocol.data.enums.java.Relative;
@@ -108,11 +109,11 @@ public final class EntityPackets {
             wrapper.read(BedrockTypes.OPTIONAL_PASSENGER_OF_BLOCKS); // passenger of blocks
 
             final Entity entity;
-            final EntityTypes26_4 javaEntityType = BedrockProtocol.MAPPINGS.getBedrockToJavaEntities().get(type);
+            final EntityTypes26_4 javaEntityType = spawnType(BedrockProtocol.MAPPINGS.getBedrockToJavaEntities().get(type), entityData);
             if (javaEntityType != null) {
                 entity = entityTracker.addEntity(entityUniqueId, entityRuntimeId, type, javaEntityType);
                 final ResourcePackStorage packs = wrapper.user().get(ResourcePackStorage.class);
-                if (packs != null) {
+                if (packs != null && javaEntityType != EntityTypes26_4.INTERACTION) {
                     entity.setLegacyModel(CustomEntityResourceRewriter.legacyModel(packs, type));
                 }
             } else if (gameSession.getAvailableEntityIdentifiers().contains(type)) {
@@ -738,6 +739,35 @@ public final class EntityPackets {
             wrapper.write(Types.VAR_INT, collectorEntity.javaId()); // collector entity id
             wrapper.write(Types.VAR_INT, collectedAmount); // amount
         });
+    }
+
+    // Some servers use silent, invisible sheep as a click target for a separate model.
+    // A Java sheep ignores the supplied width and height. Interaction uses both and
+    // keeps the original actor ID for clicks, including later dimension updates.
+    static EntityTypes26_4 spawnType(final EntityTypes26_4 mapped, final EntityData[] data) {
+        if (mapped != EntityTypes26_4.SHEEP) {
+            return mapped;
+        }
+
+        long flags = 0;
+        float width = 0;
+        float height = 0;
+        for (final EntityData field : data) {
+            if (field.id() == ActorDataIds.RESERVED_0.getValue() && field.value() instanceof Long bits) {
+                flags = bits;
+            } else if (field.id() == ActorDataIds.RESERVED_053.getValue() && field.value() instanceof Float value) {
+                width = value;
+            } else if (field.id() == ActorDataIds.RESERVED_054.getValue() && field.value() instanceof Float value) {
+                height = value;
+            }
+        }
+
+        final long marker = (1L << ActorFlags.INVISIBLE.getValue()) | (1L << ActorFlags.NOAI.getValue()) | (1L << ActorFlags.SILENT.getValue());
+        if ((flags & marker) == marker && (flags & (1L << ActorFlags.HAS_COLLISION.getValue())) == 0
+                && width > 0 && height > 0 && Float.isFinite(width) && Float.isFinite(height)) {
+            return EntityTypes26_4.INTERACTION;
+        }
+        return mapped;
     }
 
     public static int bedrockFallingBlockState(final String type, final EntityData[] entityData) {
