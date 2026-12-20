@@ -55,14 +55,17 @@ public class ChestContainer extends Container {
         return this.awaitingContents() && --this.pendingContentTicks == 0;
     }
 
-    // A four-row generic menu cannot be a Bedrock chest, barrel or shulker box.
+    // Four- and five-row server menus cannot be physical Bedrock chests, barrels or shulker boxes.
     // Only classify it at open, never after an actual chest has been removed.
     public ChestContainer resolveContentSize(final int slots) {
         if (!this.awaitingContents()) {
             return this;
         }
         this.pendingContentTicks = 0;
-        return slots == 36 ? new ChestContainer(this.user, this.containerId, this.title, null, slots, null) : this;
+        return switch (slots) {
+            case 36, 45 -> new ChestContainer(this.user, this.containerId, this.title, null, slots, null);
+            default -> this;
+        };
     }
 
     @Override

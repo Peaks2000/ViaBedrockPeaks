@@ -4,6 +4,8 @@ package net.raphimc.viabedrock.protocol.packet;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import net.raphimc.viabedrock.api.model.container.ChestContainer;
 import net.raphimc.viabedrock.protocol.data.generated.bedrock.CustomBlockTags;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
+import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 
 public final class ServerMenuTest {
 
@@ -14,21 +16,19 @@ public final class ServerMenuTest {
         for (final String tag : new String[]{CustomBlockTags.CHEST, CustomBlockTags.TRAPPED_CHEST, CustomBlockTags.ENDER_CHEST,
             CustomBlockTags.BARREL, CustomBlockTags.SHULKER_BOX}) {
             final ChestContainer chest = create(tag, 27);
-            if (chest.awaitingContents() || chest.resolveContentSize(36) != chest || chest.position() == null) {
+            if (chest.awaitingContents() || chest.resolveContentSize(36) != chest
+                || chest.resolveContentSize(45) != chest || chest.position() == null) {
                 throw new AssertionError("Physical container changed: " + tag);
             }
         }
         final ChestContainer paired = create(CustomBlockTags.CHEST, 54);
-        if (paired.awaitingContents() || paired.resolveContentSize(36) != paired || paired.size() != 54) {
+        if (paired.awaitingContents() || paired.resolveContentSize(36) != paired
+            || paired.resolveContentSize(45) != paired || paired.size() != 54) {
             throw new AssertionError("Paired chest changed");
         }
-        final ChestContainer pending = create(null, 27);
-        final ChestContainer shop = pending.resolveContentSize(36);
-        if (shop.size() != 36 || shop.position() != null || shop.awaitingContents() || shop.containerId() != 5
-            || shop.resolveContentSize(27) != shop || pending.awaitingContents()) {
-            throw new AssertionError("Wrong virtual menu");
-        }
-        for (final int size : new int[]{0, 27, 35, 37, 54, Integer.MAX_VALUE}) {
+        checkServerMenu(36);
+        checkServerMenu(45);
+        for (final int size : new int[]{0, 27, 35, 37, 44, 46, 54, Integer.MAX_VALUE}) {
             final ChestContainer other = create(null, 27);
             if (other.resolveContentSize(size) != other || other.awaitingContents() || other.position() == null) {
                 throw new AssertionError("Unexpected virtual menu for " + size);
@@ -40,8 +40,35 @@ public final class ServerMenuTest {
                 throw new AssertionError("Unexpected timeout at " + tick);
             }
         }
-        if (timeout.resolveContentSize(36) != timeout) {
+        if (timeout.resolveContentSize(36) != timeout || timeout.resolveContentSize(45) != timeout) {
             throw new AssertionError("Late contents reopened the menu");
+        }
+    }
+
+    private static void checkServerMenu(final int slots) {
+        final InventoryTracker tracker = new InventoryTracker(null);
+        final ChestContainer pending = create(null, 27);
+        tracker.setCurrentContainer(pending);
+        final ChestContainer menu = tracker.resolveChestContents(pending, slots);
+        if (menu.size() != slots || menu.position() != null || menu.awaitingContents() || menu.containerId() != 5
+            || menu.resolveContentSize(27) != menu || pending.awaitingContents()) {
+            throw new AssertionError("Wrong virtual menu for " + slots + " slots");
+        }
+
+        final BedrockItem[] contents = BedrockItem.emptyArray(slots);
+        final int last = slots - 1;
+        contents[last] = new BedrockItem(1);
+        if (!menu.setItems(contents) || menu.getItem(last).identifier() != 1) {
+            throw new AssertionError("Missing last row on open");
+        }
+        contents[last] = new BedrockItem(2);
+        if (!menu.setItems(contents) || menu.getItem(last).identifier() != 2) {
+            throw new AssertionError("Lost last row on menu refresh");
+        }
+        tracker.tick();
+        if (tracker.getContainerServerbound((byte) 5) != menu || menu.stackRequestSlot(last) != last
+            || tracker.getContainerFromName(menu.getFullContainerName(last), last) != menu) {
+            throw new AssertionError("Menu no longer routes last-row clicks");
         }
     }
 

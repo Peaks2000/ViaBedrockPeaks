@@ -160,4 +160,4 @@ registerToolTask("testInteractionMarkers", "net.raphimc.viabedrock.protocol.pack
     "Checks custom interaction marker dimensions and ordinary mob fallback")
 
 registerToolTask("testServerMenus", "net.raphimc.viabedrock.protocol.packet.ServerMenuTest",
-    "Checks four-row virtual menus and physical container validation")
+    "Checks four- and five-row virtual menus and physical container validation")
