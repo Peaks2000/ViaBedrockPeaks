@@ -75,6 +75,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private boolean initiallySpawned;
     private boolean deadOnJoin;
     private boolean awaitingRespawn;
+    private boolean showingEndCredits;
     private DimensionChangeInfo dimensionChangeInfo;
     private long javaDimensionRespawnTick = Long.MIN_VALUE;
     private boolean wasInsideUnloadedChunk;
@@ -656,9 +657,26 @@ public class ClientPlayerEntity extends PlayerEntity {
     // Once alive, ordinary deaths must use the normal Bedrock respawn handshake.
     void trackJoinHealth(final float health) {
         this.deadOnJoin = (this.deadOnJoin || !this.initiallySpawned) && health <= 0F;
+        if (health <= 0F) {
+            this.showingEndCredits = false;
+        }
         if (health > 0F) {
             this.awaitingRespawn = false;
         }
+    }
+
+    public boolean startEndCredits(final long runtimeId) {
+        if (runtimeId != this.runtimeId() || this.showingEndCredits || this.isDead()) {
+            return false;
+        }
+        this.showingEndCredits = true;
+        return true;
+    }
+
+    public boolean finishEndCredits() {
+        final boolean showing = this.showingEndCredits;
+        this.showingEndCredits = false;
+        return showing && !this.isDead();
     }
 
     // Immediate respawn may trigger multiple Java commands from the same death.
@@ -691,6 +709,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     public void setDimensionChangeInfo(final DimensionChangeInfo dimensionChangeInfo) {
+        this.showingEndCredits = false;
         this.dimensionChangeInfo = dimensionChangeInfo;
     }
 
