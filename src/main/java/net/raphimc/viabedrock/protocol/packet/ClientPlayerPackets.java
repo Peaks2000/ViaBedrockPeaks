@@ -493,8 +493,7 @@ public final class ClientPlayerPackets {
                     clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.StartDestroyBlock, position, direction.ordinal()));
                 }
                 case ABORT_DESTROY_BLOCK -> {
-                    clientPlayer.setBlockBreakingInfo(null);
-                    clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.AbortDestroyBlock, position, 0/*TODO: Figure this value out*/));
+                    clientPlayer.abortBlockBreaking(position);
                 }
                 case STOP_DESTROY_BLOCK -> {
                     clientPlayer.cancelNextSwingPacket();
@@ -737,7 +736,9 @@ public final class ClientPlayerPackets {
                 clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Flying),
                 clientPlayer.inputFlags().contains(InputFlag.JUMP),
                 clientPlayer.inputFlags().contains(InputFlag.SHIFT),
-                clientPlayer.isOnClimbable(),
+                // A vine carries upward momentum after release. Reasserting jump from
+                // that displacement starts another climb instead of letting gravity act.
+                clientPlayer.isOnClimbable() && !(positionDelta.y() > 0 && clientPlayer.isOnTwistingVines()),
                 positionDelta.y()
             ));
             if (clientPlayer.inputFlags().contains(InputFlag.SPRINT)) {
