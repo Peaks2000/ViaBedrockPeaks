@@ -110,6 +110,7 @@ public final class ResourcePackPackets {
         );
         protocol.registerClientbound(ClientboundBedrockPackets.RESOURCE_PACK_STACK, null, wrapper -> {
             wrapper.cancel();
+            ResourcePackDownloadTracker.clearProgress(wrapper.user().getChannel());
             final ResourcePackLoadStateTracker loadStateTracker = wrapper.user().remove(ResourcePackLoadStateTracker.class);
             if (loadStateTracker != null) {
                 wrapper.read(Types.BOOLEAN); // resource pack required
@@ -180,7 +181,9 @@ public final class ResourcePackPackets {
             final boolean premium = wrapper.read(Types.BOOLEAN); // is premium pack
             final PackType type = PackType.getByValue(wrapper.read(Types.UNSIGNED_BYTE), PackType.Invalid); // pack type
 
-            final ResourcePackDownloadTracker.Download download = wrapper.user().get(ResourcePackDownloadTracker.class).add(key, size, chunkSize, hash, premium, type);
+            final ResourcePackDownloadTracker downloadTracker = wrapper.user().get(ResourcePackDownloadTracker.class);
+            final ResourcePackDownloadTracker.Download download = downloadTracker.add(key, size, chunkSize, hash, premium, type);
+            downloadTracker.publishProgress(wrapper.user().getChannel());
             for (long chunk = 0; chunk < download.receivedChunks().length; chunk++) {
                 final PacketWrapper resourcePackChunkRequest = wrapper.create(ServerboundBedrockPackets.RESOURCE_PACK_CHUNK_REQUEST);
                 resourcePackChunkRequest.write(BedrockTypes.STRING, key); // resource name
@@ -198,12 +201,13 @@ public final class ResourcePackPackets {
             final ResourcePackDownloadTracker downloadTracker = wrapper.user().get(ResourcePackDownloadTracker.class);
             final ResourcePackDownloadTracker.Download download = downloadTracker.get(key);
             if (download != null) {
-                final ResourcePack resourcePack = download.processDataChunk(chunk, data);
+                final ResourcePack resourcePack = downloadTracker.processChunk(download, chunk, data);
+                downloadTracker.publishProgress(wrapper.user().getChannel());
                 final ResourcePackLoadStateTracker loadStateTracker = wrapper.user().get(ResourcePackLoadStateTracker.class);
                 if (loadStateTracker != null && data.length > 0) {
                     loadStateTracker.recordProgress();
                 }
-                ViaBedrock.getPlatform().getLogger().log(Level.INFO, "Received resource pack chunk " + (chunk + 1) + "/" + download.receivedChunks().length + " for " + key);
+                ViaBedrock.getPlatform().getLogger().log(Level.FINE, "Received resource pack chunk {0}", chunk + 1);
                 if (resourcePack != null) {
                     downloadTracker.remove(key);
                     if (download.type() == PackType.Resources && loadStateTracker != null) {
@@ -234,6 +238,7 @@ public final class ResourcePackPackets {
                         wrapper.cancel();
                         final ResourcePackLoadStateTracker tracker = wrapper.user().get(ResourcePackLoadStateTracker.class);
                         if (tracker != null) {
+                            ResourcePackDownloadTracker.clearProgress(wrapper.user().getChannel());
                             tracker.cancelJavaClientLoad();
                         }
                         break;
@@ -261,6 +266,7 @@ public final class ResourcePackPackets {
                                 return;
                             }
                             if (error != null) {
+                                ResourcePackDownloadTracker.clearProgress(wrapper.user().getChannel());
                                 tracker.cancelJavaClientLoad();
                                 ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Continuing without the Bedrock resource pack download", error);
                             }

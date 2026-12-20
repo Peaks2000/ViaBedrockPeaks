@@ -18,6 +18,8 @@
 package net.raphimc.viabedrock.protocol.storage;
 
 import com.viaversion.viaversion.api.connection.StorableObject;
+import io.netty.channel.Channel;
+import io.netty.util.AttributeKey;
 import net.raphimc.viabedrock.api.resourcepack.ResourcePack;
 import net.raphimc.viabedrock.api.resourcepack.content.ZipContent;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PackType;
@@ -29,16 +31,55 @@ import java.util.Map;
 
 public class ResourcePackDownloadTracker implements StorableObject {
 
+    // Both isolated and regular runtimes share the Netty channel. Publish only
+    // immutable counts, never the pack keys, buffers or the event-loop map.
+    private static final AttributeKey<long[]> PROGRESS = AttributeKey.valueOf("viabedrock:resource-pack-progress");
     private final Map<String, Download> downloads = new HashMap<>();
+    private long totalChunks;
+    private long receivedChunks;
+
+    public record Progress(long received, long total) {
+    }
+
+    public static Progress progress(final Channel channel) {
+        if (!channel.hasAttr(PROGRESS)) return null;
+        final long[] snapshot = channel.attr(PROGRESS).get();
+        return snapshot == null ? null : new Progress(snapshot[0], snapshot[1]);
+    }
+
+    public static void clearProgress(final Channel channel) {
+        if (channel.hasAttr(PROGRESS)) channel.attr(PROGRESS).set(null);
+    }
+
+    public void publishProgress(final Channel channel) {
+        if (this.totalChunks > 0) {
+            channel.attr(PROGRESS).set(new long[]{this.receivedChunks, this.totalChunks});
+        } else {
+            clearProgress(channel);
+        }
+    }
 
     public Download add(final String key, final long size, final long chunkSize, final byte[] hash, final boolean premium, final PackType type) {
         final Download download = new Download(hash, premium, type, chunkSize, new boolean[Math.toIntExact((long) Math.ceil((double) size / chunkSize))], new byte[Math.toIntExact(size)]);
-        this.downloads.put(key, download);
+        final Download previous = this.downloads.put(key, download);
+        if (previous != null) {
+            this.totalChunks -= previous.receivedChunks().length;
+            for (boolean received : previous.receivedChunks()) {
+                if (received) this.receivedChunks--;
+            }
+        }
+        this.totalChunks += download.receivedChunks().length;
         return download;
     }
 
     public Download get(final String key) {
         return this.downloads.get(key);
+    }
+
+    public ResourcePack processChunk(final Download download, final long chunk, final byte[] data) {
+        final ResourcePack result = download.processDataChunk(chunk, data);
+        this.receivedChunks++;
+        return result;
     }
 
     public void remove(final String key) {
