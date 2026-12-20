@@ -190,6 +190,7 @@ public class BedrockProtocol extends StatelessTransitionProtocol<ClientboundBedr
         user.put(new CreativeContentStorage(user));
         user.put(new CraftingRecipeStorage(user));
         user.put(new BreakingTracker(user));
+        user.put(new ParticleTracker());
         user.put(new BlockPlacementPredictionTracker());
 
         user.put(new InventoryTransactionRewriter(user));

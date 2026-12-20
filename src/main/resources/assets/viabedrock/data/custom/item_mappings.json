@@ -489,6 +489,30 @@
       "43": {
         "java_id": "minecraft:tipped_arrow",
         "java_tag": "{Potion:\"minecraft:strong_slowness\"}"
+      },
+      "44": {
+        "java_id": "minecraft:tipped_arrow",
+        "java_tag": "{Potion:\"minecraft:wind_charged\"}"
+      },
+      "45": {
+        "java_id": "minecraft:tipped_arrow",
+        "java_tag": "{Potion:\"minecraft:weaving\"}"
+      },
+      "46": {
+        "java_id": "minecraft:tipped_arrow",
+        "java_tag": "{Potion:\"minecraft:oozing\"}"
+      },
+      "47": {
+        "java_id": "minecraft:tipped_arrow",
+        "java_tag": "{Potion:\"minecraft:infested\"}"
+      },
+      "48": {
+        "java_id": "minecraft:tipped_arrow",
+        "java_tag": "{Potion:\"minecraft:freezing\"}"
+      },
+      "49": {
+        "java_id": "minecraft:tipped_arrow",
+        "java_tag": "{Potion:\"minecraft:long_freezing\"}"
       }
     }
   },

@@ -161,3 +161,6 @@ registerToolTask("testInteractionMarkers", "net.raphimc.viabedrock.protocol.pack
 
 registerToolTask("testServerMenus", "net.raphimc.viabedrock.protocol.packet.ServerMenuTest",
     "Checks four- and five-row virtual menus and physical container validation")
+
+registerToolTask("testVariants", "net.raphimc.viabedrock.protocol.rewriter.VariantTest",
+    "Checks item components, creative matching, entity variants and particle translation")

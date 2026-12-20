@@ -281,7 +281,8 @@ public class CommandsStorage extends StoredObject {
                             case Id -> argument = argument(parameter.name() + ": string", StringArgumentType.string());
                             case Position -> argument = argument(parameter.name() + ": x y z", BlockPositionArgumentType.blockPosition());
                             case PositionFloat -> argument = argument(parameter.name() + ": x y z", PositionArgumentType.position());
-                            case MessageRoot -> argument = argument(parameter.name() + ": message", StringArgumentType.greedyString());
+                            case ClockTimeMarkerName -> argument = argument(parameter.name() + ": time marker", StringArgumentType.string());
+                            case Message, MessageRoot -> argument = argument(parameter.name() + ": message", StringArgumentType.greedyString());
                             case RawText -> argument = argument(parameter.name() + ": text", StringArgumentType.greedyString());
                             case JsonObject -> {
                                 argumentType = JsonArgumentType.json();

@@ -1,0 +1,127 @@
+/*
+ * This file is part of ViaBedrock - https://github.com/RaphiMC/ViaBedrock
+ * Copyright (C) 2023-2026 RK_01/RaphiMC and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package net.raphimc.viabedrock.protocol.rewriter;
+
+import com.viaversion.nbt.tag.ByteArrayTag;
+import com.viaversion.nbt.tag.CompoundTag;
+import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
+import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_4;
+import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
+import com.viaversion.viaversion.connection.UserConnectionImpl;
+import net.raphimc.viabedrock.api.model.entity.Entity;
+import net.raphimc.viabedrock.protocol.BedrockProtocol;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.ParticleType;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ItemVersion;
+import net.raphimc.viabedrock.protocol.model.BedrockItem;
+import net.raphimc.viabedrock.protocol.model.ItemEntry;
+import net.raphimc.viabedrock.protocol.storage.CreativeContentStorage;
+import net.raphimc.viabedrock.protocol.storage.ParticleTracker;
+import net.raphimc.viabedrock.protocol.types.entitydata.EntityDataTypesBedrock;
+import net.raphimc.viabedrock.tool.ToolPlatform;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.UUID;
+
+public final class VariantTest {
+
+    public static void main(final String[] args) throws Throwable {
+        ToolPlatform.init();
+        try {
+            final var mappings = BedrockProtocol.MAPPINGS;
+            mappings.load();
+            final var user = new UserConnectionImpl(null);
+            final String[] names = {"arrow", "firework_star", "suspicious_stew", "ominous_bottle"};
+            final ItemEntry[] entries = new ItemEntry[names.length];
+            for (int i = 0; i < names.length; i++) {
+                entries[i] = new ItemEntry("minecraft:" + names[i], i + 1, false, ItemVersion.None, null);
+            }
+            final var items = new ItemRewriter(user, entries);
+            final var catalog = new CreativeContentStorage(user);
+            final String[] potions = {"wind_charged", "weaving", "oozing", "infested", "freezing", "long_freezing"};
+            for (short i = 0; i < 16; i++) {
+                final var star = new BedrockItem(2, i, (byte) 1);
+                catalog.add(100 + i, star, items.javaItem(star));
+                check(catalog.find(items.javaItem(star)).networkId() == 100 + i, "star " + i);
+                if (i < 13) {
+                    final var stew = new BedrockItem(3, i, (byte) 1);
+                    catalog.add(200 + i, stew, items.javaItem(stew));
+                    final var effects = items.javaItem(stew).dataContainer().get(StructuredDataKey.SUSPICIOUS_STEW_EFFECTS);
+                    check(effects.length == 1 && effects[0].duration() > 0, "stew " + i);
+                    if (i == 12) {
+                        check(effects[0].mobEffect() == mappings.getJavaEffects().get("minecraft:nausea"), "eyeblossom");
+                        check(catalog.find(items.javaItem(stew)).networkId() == 212, "stew selection");
+                    }
+                }
+                if (i < 5) {
+                    final var bottle = new BedrockItem(4, i, (byte) 1);
+                    catalog.add(300 + i, bottle, items.javaItem(bottle));
+                    check(catalog.find(items.javaItem(bottle)).networkId() == 300 + i, "bottle " + i);
+                }
+                if (i < potions.length) {
+                    final var arrow = new BedrockItem(1, (short) (44 + i), (byte) 1);
+                    final var potion = items.javaItem(arrow).dataContainer().get(StructuredDataKey.POTION_CONTENTS1_21_2);
+                    check(potion.potion().equals(mappings.getJavaPotion("minecraft:" + potions[i])), "arrow " + i);
+                }
+            }
+            final var tag = new CompoundTag();
+            final var star = new CompoundTag();
+            star.put("FireworkColor", new ByteArrayTag(new byte[]{0, 15}));
+            star.put("FireworkFade", new ByteArrayTag(new byte[]{1}));
+            star.putBoolean("FireworkTrail", true);
+            tag.put("FireworksItem", star);
+            final var explosion = ItemVariants.explosion(5, tag);
+            check(Arrays.equals(explosion.colors(), new int[]{0x1D1D21, 0xF0F0F0}) && explosion.hasTrail()
+                && Arrays.equals(explosion.fadeColors(), new int[]{0xB02E26}), "custom star");
+            for (final var type : new EntityTypes26_4[]{EntityTypes26_4.ZOMBIE_VILLAGER, EntityTypes26_4.TRADER_LLAMA}) {
+                final var entity = new Entity(user, 1, 1, "test", 1, UUID.randomUUID(), type);
+                final var value = new EntityData(0, EntityDataTypesBedrock.INT, 2);
+                entity.entityData().put(ActorDataIds.VARIANT, value);
+                final var result = new ArrayList<EntityData>();
+                EntityMetadataRewriter.rewrite(user, entity, ActorDataIds.VARIANT, value, result);
+                check(result.size() == 1 && result.get(0).value().equals(type == EntityTypes26_4.TRADER_LLAMA
+                    ? Integer.valueOf(2) : EntityMetadataRewriter.villagerData(2, 0, 0)), type.name());
+            }
+            for (final String name : new String[]{"diamond_shine", "glimmer", "brand_hexagon", "trail.icicles", "trail_aurora",
+                "catpaw", "kill_effect.snowball_fight", "trophy_trail"}) {
+                check(mappings.getBedrockToJavaParticles().containsKey(ParticleTracker.nativeEffect("cubecraft:" + name)), name);
+            }
+            check(mappings.getBedrockToJavaLevelEventParticles().get(ParticleType.SnowballPoof).count() == 1, "snowball");
+            final var tracker = new ParticleTracker();
+            check(tracker.firstUnknown("unknown") && !tracker.firstUnknown("unknown"), "duplicate warning");
+            for (int i = 0; i < 1000; i++) {
+                check(tracker.allowDecoration(0) == (i < 3), "effect burst");
+            }
+            check(tracker.allowDecoration(50_000_000L), "effect recovery");
+            System.out.println("Variant and particle checks passed");
+        } finally {
+            ToolPlatform.shutdown();
+        }
+    }
+
+    private static void check(final boolean success, final String name) {
+        if (!success) {
+            throw new AssertionError(name);
+        }
+    }
+
+    private VariantTest() {
+    }
+
+}

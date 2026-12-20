@@ -58,6 +58,7 @@ import net.raphimc.viabedrock.protocol.storage.BlockPlacementPredictionTracker;
 import net.raphimc.viabedrock.protocol.storage.ChunkTracker;
 import net.raphimc.viabedrock.protocol.storage.EntityTracker;
 import net.raphimc.viabedrock.protocol.storage.GameSessionStorage;
+import net.raphimc.viabedrock.protocol.storage.ParticleTracker;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
@@ -188,9 +189,17 @@ public final class WorldEffectPackets {
                 wrapper.read(BedrockTypes.STRING); // molang variables json
             }
 
-            final BedrockMappingData.JavaParticle javaParticle = BedrockProtocol.MAPPINGS.getBedrockToJavaParticles().get(effectIdentifier);
+            final ParticleTracker particles = wrapper.user().get(ParticleTracker.class);
+            final String mapped = ParticleTracker.nativeEffect(effectIdentifier);
+            if (!mapped.equals(effectIdentifier) && !particles.allowDecoration(System.nanoTime())) {
+                wrapper.cancel();
+                return;
+            }
+            final BedrockMappingData.JavaParticle javaParticle = BedrockProtocol.MAPPINGS.getBedrockToJavaParticles().get(mapped);
             if (javaParticle == null) {
-                ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Unknown bedrock particle: " + effectIdentifier);
+                if (particles.firstUnknown(effectIdentifier)) {
+                    ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Unknown bedrock particle: " + effectIdentifier);
+                }
                 wrapper.cancel();
                 return;
             }

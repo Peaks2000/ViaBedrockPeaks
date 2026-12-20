@@ -13,6 +13,7 @@ import com.viaversion.viaversion.api.connection.StoredObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.item.data.FireworkExplosion;
 import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 
@@ -51,7 +52,7 @@ public final class CreativeContentStorage extends StoredObject {
 
         final Item normalizedRequestedItem = requestedItem.copy();
         normalizedRequestedItem.setAmount(1);
-        final var potion = requestedItem.dataContainer().get(StructuredDataKey.POTION_CONTENTS1_21_2);
+        final var requested = requestedItem.dataContainer();
         CreativeItem identifierFallback = null;
         for (CreativeItem creativeItem : this.items) {
             if (creativeItem.javaItem().identifier() != requestedItem.identifier()) {
@@ -60,8 +61,12 @@ public final class CreativeContentStorage extends StoredObject {
             if (creativeItem.javaItem().equals(normalizedRequestedItem)) {
                 return creativeItem.withAmount(requestedItem.amount());
             }
-            // Bottle IDs are shared by every effect. A missing variant must not turn into water.
-            if (!samePotion(potion, creativeItem.javaItem().dataContainer().get(StructuredDataKey.POTION_CONTENTS1_21_2))) {
+            // A shared Java ID alone cannot identify the Bedrock creative network ID.
+            final var offered = creativeItem.javaItem().dataContainer();
+            if (!samePotion(requested.get(StructuredDataKey.POTION_CONTENTS1_21_2), offered.get(StructuredDataKey.POTION_CONTENTS1_21_2))
+                || !sameExplosion(requested.get(StructuredDataKey.FIREWORK_EXPLOSION), offered.get(StructuredDataKey.FIREWORK_EXPLOSION))
+                || !Arrays.equals(requested.get(StructuredDataKey.SUSPICIOUS_STEW_EFFECTS), offered.get(StructuredDataKey.SUSPICIOUS_STEW_EFFECTS))
+                || !Objects.equals(requested.get(StructuredDataKey.OMINOUS_BOTTLE_AMPLIFIER), offered.get(StructuredDataKey.OMINOUS_BOTTLE_AMPLIFIER))) {
                 continue;
             }
             if (identifierFallback == null) {
@@ -69,6 +74,13 @@ public final class CreativeContentStorage extends StoredObject {
             }
         }
         return identifierFallback != null ? identifierFallback.withAmount(requestedItem.amount()) : null;
+    }
+
+    private static boolean sameExplosion(final FireworkExplosion requested, final FireworkExplosion offered) {
+        return requested == offered || requested != null && offered != null
+            && requested.shape() == offered.shape() && requested.hasTrail() == offered.hasTrail()
+            && requested.hasTwinkle() == offered.hasTwinkle() && Arrays.equals(requested.colors(), offered.colors())
+            && Arrays.equals(requested.fadeColors(), offered.fadeColors());
     }
 
     // PotionContents is a record with an array component. The default equality test

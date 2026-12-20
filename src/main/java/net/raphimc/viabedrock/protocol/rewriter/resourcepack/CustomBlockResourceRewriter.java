@@ -464,9 +464,20 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
             final JsonObject metadata = animation(storage.getTextures(), alias, path, png);
             final String javaPath = this.getJavaTexturePath(path + (metadata == null ? "" : "/" + alias));
             final String file = "assets/viabedrock/textures/" + javaPath + ".png";
-            output.put(file, png);
-            if (metadata != null) {
-                output.putJson(file + ".mcmeta", metadata);
+            if (!output.contains(file)) {
+                final JsonArray frames = metadata == null ? null : metadata.getAsJsonObject("animation").getAsJsonArray("frames");
+                if (frames != null && frames.size() == 1) {
+                    // Java treats one-frame animations as static and uploads the entire PNG
+                    // into a single frame slot. A strip here fails the whole atlas reload.
+                    final var strip = image.getImage();
+                    final int size = strip.getWidth();
+                    output.putPngImage(file, strip.getSubimage(0, frames.get(0).getAsInt() * size, size, size));
+                } else {
+                    output.put(file, png);
+                    if (metadata != null) {
+                        output.putJson(file + ".mcmeta", metadata);
+                    }
+                }
             }
             return "viabedrock:" + javaPath;
         }

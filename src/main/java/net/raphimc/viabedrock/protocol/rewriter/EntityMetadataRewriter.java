@@ -262,7 +262,10 @@ public final class EntityMetadataRewriter {
                 final int variant = readNumber(entityData).intValue();
 
                 switch (entity.javaType()) {
-                    case VILLAGER -> addVillagerData(entity, javaEntityData);
+                    case VILLAGER, ZOMBIE_VILLAGER -> addVillagerData(entity, javaEntityData);
+                    case LLAMA, TRADER_LLAMA -> javaEntityData.add(new EntityData(
+                        entity.getJavaEntityDataIndex(EntityDataFields.VARIANT), VersionedTypes.V26_4.entityDataTypes().varIntType,
+                        variant >= 0 && variant <= 3 ? variant : 0));
                     case WOLF -> {
                         final int javaVariant = switch (variant) {
                             case 0 -> 4; // PALE
@@ -353,7 +356,7 @@ public final class EntityMetadataRewriter {
 
             }
             case MARK_VARIANT, TRADE_TIER -> {
-                if (entity.javaType().is(EntityTypes26_4.VILLAGER)) {
+                if (entity.javaType().is(EntityTypes26_4.VILLAGER) || entity.javaType().is(EntityTypes26_4.ZOMBIE_VILLAGER)) {
                     addVillagerData(entity, javaEntityData);
                 }
             }

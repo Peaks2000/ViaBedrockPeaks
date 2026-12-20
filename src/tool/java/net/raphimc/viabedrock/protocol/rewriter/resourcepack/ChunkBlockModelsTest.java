@@ -60,20 +60,25 @@ public final class ChunkBlockModelsTest {
         pack.putString("textures/terrain_texture.json", """
             {"texture_data":{"gate":{"textures":"textures/gate"},"trim":{"textures":"textures/trim"},
                 "trim_animated":{"textures":"textures/trim_animated"},"static":{"textures":"textures/gate"},
-                "invalid":{"textures":"textures/invalid"},"square":{"textures":"textures/square"}}}
+                "single":{"textures":"textures/gate"},"invalid":{"textures":"textures/invalid"},"square":{"textures":"textures/square"}}}
             """);
         pack.putString("textures/flipbook_textures.json", """
             [{},{"atlas_tile":"gate","flipbook_texture":"textures/gate","ticks_per_frame":10},
              {"atlas_tile":"trim_animated","flipbook_texture":"textures/trim_animated","frames":[1,0],"blend_frames":true},
+             {"atlas_tile":"single","flipbook_texture":"textures/gate","frames":[2]},
              {"atlas_tile":"invalid","flipbook_texture":"textures/invalid","frames":[8]},
              {"atlas_tile":"square","flipbook_texture":"textures/square"}]
             """);
         final var definitions = new JsonObject();
-        for (final String tile : List.of("gate", "trim", "trim_animated", "static", "invalid", "square")) {
+        for (final String tile : List.of("gate", "trim", "trim_animated", "static", "single", "invalid", "square")) {
             final JsonObject block = new JsonObject();
             block.addProperty("textures", tile);
             definitions.add("test:" + tile, block);
-            pack.putPngImage("textures/" + tile + ".png", new BufferedImage(16, tile.equals("square") ? 16 : 128, BufferedImage.TYPE_INT_ARGB));
+            final var image = new BufferedImage(16, tile.equals("square") ? 16 : 128, BufferedImage.TYPE_INT_ARGB);
+            if (tile.equals("gate")) {
+                image.setRGB(0, 32, 0xFF1299CA);
+            }
+            pack.putPngImage("textures/" + tile + ".png", image);
         }
         pack.putJson("blocks.json", definitions);
         final var packs = new ResourcePackStorage(List.of(new ResourcePack(pack)));
@@ -84,8 +89,12 @@ public final class ChunkBlockModelsTest {
         check(output.getJson(prefix + "gate/gate" + suffix).getAsJsonObject("animation").get("frametime").getAsInt() == 10);
         final var trim = output.getJson(prefix + "trim_animated/trim_animated" + suffix).getAsJsonObject("animation");
         check(trim.get("frames").toString().equals("[1,0]") && trim.get("interpolate").getAsBoolean());
-        check(output.getJson(prefix + "trim/trim" + suffix).getAsJsonObject("animation").get("frames").toString().equals("[0]"));
-        check(output.contains(prefix + "gate.png") && output.getFilesDeep(prefix, suffix).size() == 3);
+        check(!output.contains(prefix + "trim/trim" + suffix));
+        check(output.getImage(prefix + "trim/trim.png").getImage().getHeight() == 16);
+        final var single = output.getImage(prefix + "gate/single.png").getImage();
+        check(single.getHeight() == 16 && single.getRGB(0, 0) == 0xFF1299CA);
+        check(output.getImage(prefix + "gate/gate.png").getImage().getHeight() == 128);
+        check(output.contains(prefix + "gate.png") && output.getFilesDeep(prefix, suffix).size() == 2);
 
         final var palette = new ChunkBlockModels(Map.of(slot(2), 3), List.of());
         final var cube = output.getJson("assets/viabedrock/models/custom_blocks/test/gate/world.json");

@@ -764,6 +764,7 @@ public final class ClientPlayerPackets {
                 clientPlayer.inputFlags().contains(InputFlag.JUMP),
                 clientPlayer.inputFlags().contains(InputFlag.SHIFT),
                 clientPlayer.isOnClimbable(),
+                clientPlayer.horizontalCollision(),
                 positionDelta.y()
             ));
             if (clientPlayer.inputFlags().contains(InputFlag.SPRINT)) {
@@ -1003,11 +1004,9 @@ public final class ClientPlayerPackets {
     }
 
     /** Maps Java's vertical keys to the continuous Bedrock input flags for this tick. */
-    public static Set<PlayerAuthInputData> verticalMovementInput(final boolean flying,
-                                                                                     final boolean jumping,
-                                                                                     final boolean shifting,
-                                                                                     final boolean climbing,
-                                                                                     final float verticalDelta) {
+    public static Set<PlayerAuthInputData> verticalMovementInput(final boolean flying, final boolean jumping,
+                                                                final boolean shifting, final boolean climbing,
+                                                                final boolean horizontalCollision, final float verticalDelta) {
         final Set<PlayerAuthInputData> input =
             EnumSet.noneOf(PlayerAuthInputData.class);
         if (jumping) {
@@ -1029,11 +1028,9 @@ public final class ClientPlayerPackets {
                 input.add(PlayerAuthInputData.Descend);
             }
         }
-        // Java climbs ladders by resolving its collision and forward motion, often without a
-        // jump key. Tell Bedrock which continuous direction Java actually moved so its rewind
-        // predictor does not fight the next Java position. Do not synthesize raw key edges or
-        // sneaking, which would alter gameplay state.
-        if (climbing && verticalDelta > 0.0001F) {
+        // Coasting upwards after releasing the ladder is momentum, not a new climb.
+        // A held jump is already represented above, even without wall contact.
+        if (climbing && horizontalCollision && verticalDelta > 0.0001F) {
             input.add(PlayerAuthInputData.Jumping);
             input.add(PlayerAuthInputData.WantUp);
         } else if (climbing && verticalDelta < -0.0001F) {

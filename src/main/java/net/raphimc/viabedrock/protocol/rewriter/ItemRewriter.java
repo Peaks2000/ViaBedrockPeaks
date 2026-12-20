@@ -196,6 +196,8 @@ public class ItemRewriter extends StoredObject {
             return StructuredItem.empty();
         }
 
+        // Render wildcard trade ingredients as their default variant without changing the request.
+        final int meta = bedrockItem.hasWildcardData() ? 0 : bedrockItem.data() & 0xFFFF;
         final BedrockMappingData.JavaItemMapping javaItemMapping;
         final Map<BlockState, BedrockMappingData.JavaItemMapping> blockItemMappings = BedrockProtocol.MAPPINGS.getBedrockToJavaBlockItems().get(identifier);
         if (blockItemMappings != null) {
@@ -208,10 +210,6 @@ public class ItemRewriter extends StoredObject {
                 ? unambiguousBlockItemMapping(blockItemMappings)
                 : blockItemMappings.get(this.user().get(BlockStateRewriter.class).blockState(bedrockItem.blockRuntimeId()));
         } else {
-            // Trade ingredients use 32767 as an any-aux wildcard. Java still needs a
-            // concrete item model, so render its default metadata without discarding
-            // the wildcard retained by the Bedrock item used for request matching.
-            final int meta = bedrockItem.hasWildcardData() ? 0 : bedrockItem.data() & 0xFFFF;
             final String newIdentifier = BedrockProtocol.MAPPINGS.getBedrockItemUpgrader().upgradeMetaItem(identifier, meta);
             if (newIdentifier != null) {
                 final Map<BlockState, BedrockMappingData.JavaItemMapping> newBlockItemMappings = BedrockProtocol.MAPPINGS.getBedrockToJavaBlockItems().get(newIdentifier);
@@ -227,7 +225,7 @@ public class ItemRewriter extends StoredObject {
                 final Map<Integer, BedrockMappingData.JavaItemMapping> metaItemMappings = BedrockProtocol.MAPPINGS.getBedrockToJavaMetaItems().get(identifier);
                 if (metaItemMappings != null) {
                     if (!metaItemMappings.containsKey(meta)) {
-                        if (metaItemMappings.size() != 1 || meta != 0) {
+                        if ((metaItemMappings.size() != 1 || meta != 0) && !ItemVariants.supports(identifier, meta)) {
                             ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Missing meta: " + meta + " for item: " + identifier);
                         }
                         javaItemMapping = metaItemMappings.get(null);
@@ -243,7 +241,8 @@ public class ItemRewriter extends StoredObject {
         final Item javaItem;
         if (javaItemMapping != null) {
             final StructuredDataContainer data = ProtocolConstants.createStructuredDataContainer();
-            if (javaItemMapping.overrideTag() != null && (identifier.equals("minecraft:potion")
+            ItemVariants.apply(data, identifier, meta, bedrockItem.tag(), BedrockProtocol.MAPPINGS);
+            if (javaItemMapping.overrideTag() != null && (identifier.equals("minecraft:potion") || identifier.equals("minecraft:arrow")
                 || identifier.equals("minecraft:splash_potion") || identifier.equals("minecraft:lingering_potion"))) {
                 final PotionContents contents = potionContents(javaItemMapping.overrideTag(), BedrockProtocol.MAPPINGS);
                 if (contents != null) {
