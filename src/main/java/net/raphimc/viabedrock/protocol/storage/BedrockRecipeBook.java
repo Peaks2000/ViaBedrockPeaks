@@ -10,10 +10,14 @@
 package net.raphimc.viabedrock.protocol.storage;
 
 import com.viaversion.viaversion.api.minecraft.HolderSet;
+import com.viaversion.viaversion.api.minecraft.data.StructuredData;
+import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
+import com.viaversion.viaversion.libs.fastutil.ints.IntArrayList;
+import com.viaversion.viaversion.libs.fastutil.ints.IntList;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.model.container.CraftingTableContainer;
@@ -42,8 +46,11 @@ public final class BedrockRecipeBook {
     private final CraftingRecipeStorage storage;
     private final Set<String> unlocked = new HashSet<>();
     private final Map<Integer, Display> visible = new HashMap<>();
-    private final Map<Integer, Display> byNetworkId = new HashMap<>();
+    private Map<Integer, Display> byNetworkId = Map.of();
+    private final Map<Result, Integer> groups = new HashMap<>();
+    private final Map<Integer, List<Recipe>> alternatives = new HashMap<>();
     private final Map<Ingredient, int[]> choices = new HashMap<>();
+    private int nextGroup;
     private int nextId;
     private boolean receivedUnlocks;
 
@@ -74,6 +81,8 @@ public final class BedrockRecipeBook {
 
     void resetChoices() {
         this.choices.clear();
+        this.groups.clear();
+        this.nextGroup = 0;
     }
 
     public boolean contains(final int id) {
@@ -85,6 +94,10 @@ public final class BedrockRecipeBook {
         final boolean discovery = !Boolean.FALSE.equals(rules.getGameRule("recipesUnlock"));
         final List<Display> add = new ArrayList<>();
         final Set<Integer> retained = new HashSet<>();
+        final Map<Integer, Display> current = new HashMap<>();
+        final Set<Integer> activeGroups = new HashSet<>();
+        final Map<Layout, Display> layouts = new HashMap<>();
+        this.alternatives.clear();
         for (Recipe recipe : this.storage.recipes()) {
             if (!this.unlocked(recipe, discovery)) {
                 continue;
@@ -95,17 +108,28 @@ public final class BedrockRecipeBook {
                 if (display == null) {
                     continue;
                 }
-                this.byNetworkId.put(recipe.networkId(), display);
+            }
+            current.put(recipe.networkId(), display);
+            final Display first = layouts.putIfAbsent(display.layout(), display);
+            if (first != null) {
+                // Distinct Bedrock ingredients can map to the same Java slots. Keep every
+                // unlocked way to fill those slots, but only send the layout once.
+                this.alternatives.computeIfAbsent(first.id(), ignored -> new ArrayList<>()).add(recipe);
+                continue;
+            }
+            if (!this.visible.containsKey(display.id())) {
                 add.add(display);
             }
+            activeGroups.add(display.layout().group());
             retained.add(display.id());
         }
+        this.groups.values().retainAll(activeGroups);
+        this.byNetworkId = current;
         final List<Integer> remove = new ArrayList<>();
         for (Iterator<Display> it = this.visible.values().iterator(); it.hasNext(); ) {
             final Display display = it.next();
             if (!retained.contains(display.id())) {
                 remove.add(display.id());
-                this.byNetworkId.remove(display.recipe().networkId(), display);
                 it.remove();
             }
         }
@@ -154,7 +178,15 @@ public final class BedrockRecipeBook {
         final BedrockItem[] grid = Arrays.copyOfRange(inputs.getItems(), start, start + width * width);
         final boolean empty = Arrays.stream(grid).allMatch(BedrockItem::isEmpty);
         final RecipePlacement planner = new RecipePlacement(this.storage, this.storage.user().get(ItemRewriter.class)::maxStackSize);
-        final List<RecipePlacement.Move> moves = planner.plan(recipe, tracker.getInventoryContainer().getItems(), grid, width, max);
+        List<RecipePlacement.Move> moves = planner.plan(recipe, tracker.getInventoryContainer().getItems(), grid, width, max);
+        for (Recipe alternative : this.alternatives.getOrDefault(id, List.of())) {
+            if (!moves.isEmpty()) {
+                break;
+            }
+            // A failed plan may have rearranged its copies of the grid and inventory.
+            moves = planner.plan(alternative, tracker.getInventoryContainer().getItems(),
+                Arrays.copyOfRange(inputs.getItems(), start, start + width * width), width, max);
+        }
         if (!moves.isEmpty()) {
             menu.placeRecipe(moves, start);
         } else if (empty) {
@@ -196,7 +228,8 @@ public final class BedrockRecipeBook {
             return null;
         }
         final int station = BedrockProtocol.MAPPINGS.getJavaItems().get("minecraft:" + recipe.station());
-        return new Display(this.nextId++, recipe, ingredients, result, station, category);
+        final int group = this.group(station, category, result);
+        return new Display(this.nextId++, recipe, ingredients, result, station, category, new Layout(group, recipe, ingredients));
     }
 
     // Java 26.4 recipe_book_category registry order. Bedrock supplies a station, not a Java tab.
@@ -245,12 +278,27 @@ public final class BedrockRecipeBook {
         return id == null ? 0 : items.javaItem(new BedrockItem(id, (short) aux, (byte) 1)).identifier();
     }
 
-    private record Display(int id, Recipe recipe, List<int[]> choices, Item result, int station, int category) {
+    // Java puts variants in one selectable collection when category and group match.
+    int group(final int station, final int category, final Item result) {
+        final Result key = new Result(station, category, result.identifier(), result.amount(), Map.copyOf(result.dataContainer().data()));
+        return this.groups.computeIfAbsent(key, ignored -> this.nextGroup++);
+    }
+
+    private record Result(int station, int category, int item, int count, Map<StructuredDataKey<?>, StructuredData<?>> components) {
+    }
+
+    record Layout(int group, boolean shaped, int width, int height, List<IntList> slots) {
+        Layout(final int group, final Recipe recipe, final List<int[]> choices) {
+            this(group, recipe.shaped(), recipe.width(), recipe.height(), choices.stream().<IntList>map(IntArrayList::wrap).toList());
+        }
+    }
+
+    private record Display(int id, Recipe recipe, List<int[]> choices, Item result, int station, int category, Layout layout) {
 
         void writeEntry(final PacketWrapper packet) {
             packet.write(Types.VAR_INT, this.id);
             this.writeDisplay(packet);
-            packet.write(Types.VAR_INT, 0); // no group
+            packet.write(Types.OPTIONAL_VAR_INT, this.layout.group());
             packet.write(Types.VAR_INT, this.category);
             packet.write(Types.BOOLEAN, true);
             packet.write(Types.VAR_INT, (int) this.choices.stream().filter(ids -> ids.length != 0).count());
