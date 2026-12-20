@@ -43,6 +43,13 @@ import java.util.stream.Collectors;
 
 public class BlockStateRewriter implements StorableObject {
 
+    // These 1.26.70 blocks have vanilla runtime states even when StartGame omits
+    // their data-driven definitions. Dropping the five walls shifts air by 810 IDs.
+    private static final Set<String> BUILT_IN_DATA_DRIVEN_BLOCKS = Set.of(
+            "minecraft:packed_ice_brick_wall", "minecraft:snow_brick_wall", "minecraft:calcite_wall",
+            "minecraft:polished_calcite_wall", "minecraft:polished_calcite_brick_wall", "minecraft:calcite_pillar"
+    );
+
     // Geyser registers vanilla obsidian with custom Bedrock mining behavior.
     private static final Map<BlockState, BlockState> GEYSER_BLOCK_STATE_ALIASES = Map.of(
         BlockState.fromString("geyser_custom:obsidian"), BlockState.fromString("minecraft:obsidian"),
@@ -242,7 +249,7 @@ public class BlockStateRewriter implements StorableObject {
     }
 
     private List<BedrockBlockState> getBedrockBlockStates(final BlockProperties[] definitions) {
-        final Set<String> registered = new HashSet<>();
+        final Set<String> registered = new HashSet<>(BUILT_IN_DATA_DRIVEN_BLOCKS);
         for (final BlockProperties definition : definitions) {
             if (definition.properties().contains("vanilla_block_data")) {
                 registered.add(definition.name().toLowerCase(Locale.ROOT));

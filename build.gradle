@@ -152,3 +152,6 @@ registerToolTask("testEntityModelPairs", "net.raphimc.viabedrock.protocol.rewrit
 
 registerToolTask("testChunkBlockModels", "net.raphimc.viabedrock.protocol.rewriter.resourcepack.ChunkBlockModelsTest",
     "Verifies terrain palette isolation, overlay reuse, texture routing and display fallback")
+
+registerToolTask("testBlockPalette", "net.raphimc.viabedrock.protocol.rewriter.BlockPaletteTest",
+    "Verifies runtime block IDs with and without vanilla block definitions")
