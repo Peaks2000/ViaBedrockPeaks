@@ -34,6 +34,7 @@ import net.raphimc.viabedrock.protocol.rewriter.ItemRewriter;
 import net.raphimc.viabedrock.protocol.storage.CraftingRecipeStorage;
 import net.raphimc.viabedrock.protocol.storage.InventoryRequestTracker;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
+import net.raphimc.viabedrock.protocol.storage.RecipePlacement;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -296,6 +297,36 @@ public abstract class Container {
     private void resetQuickCraft() {
         this.quickCraftType = -1;
         this.quickCraftSlots.clear();
+    }
+
+    public void placeRecipe(final List<RecipePlacement.Move> moves, final int gridStart) {
+        final InventoryTracker tracker = this.user.get(InventoryTracker.class);
+        final Container inventory = tracker.getInventoryContainer();
+        final Container grid = this instanceof FurnaceContainer ? this : tracker.getHudContainer();
+        final Map<Container, BedrockItem[]> snapshots = new IdentityHashMap<>();
+        this.snapshot(snapshots, inventory);
+        this.snapshot(snapshots, grid);
+        this.resetQuickCraft();
+        this.user.get(InventoryRequestTracker.class).send(requestId -> {
+            final List<InventoryStackRequest.Action> actions = new ArrayList<>();
+            for (RecipePlacement.Move move : moves) {
+                final Container source = move.toGrid() ? inventory : grid;
+                final Container target = move.toGrid() ? grid : inventory;
+                final int from = move.toGrid() ? move.inventorySlot() : gridStart + move.gridSlot();
+                final int to = move.toGrid() ? gridStart + move.gridSlot() : move.inventorySlot();
+                final BedrockItem item = source.getItem(from);
+                final BedrockItem existing = target.getItem(to);
+                actions.add(new InventoryStackRequest.Place(move.count(), this.requestSlot(source, from, item), this.requestSlot(target, to, existing)));
+                final BedrockItem placed = existing.isEmpty() ? this.withAmount(item, move.count()) : this.withAmount(existing, existing.amount() + move.count());
+                source.setPredictedItem(from, this.markModified(this.withRemovedAmount(item, move.count()), requestId));
+                target.setPredictedItem(to, this.markModified(placed, requestId));
+            }
+            return actions;
+        }, snapshots);
+        if (!(this instanceof FurnaceContainer)) {
+            this.updateCraftingOutput(tracker);
+        }
+        PacketFactory.sendJavaContainerSetContent(this.user, this);
     }
 
     private boolean isCraftingInputSlot(final int javaSlot) {

@@ -443,6 +443,15 @@ public final class InventoryPackets {
                 ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received unsupported inventory transaction type: " + transaction.transactionType());
             }
         });
+        protocol.registerClientbound(ClientboundBedrockPackets.UNLOCKED_RECIPES, null, wrapper -> {
+            wrapper.cancel();
+            final var type = UnlockedRecipesPacketPayload_PacketType.getByValue(wrapper.read(BedrockTypes.INT_LE));
+            if (type != null) {
+                final BedrockRecipeBook book = wrapper.user().get(CraftingRecipeStorage.class).book();
+                book.update(type, wrapper.read(BedrockTypes.STRING_ARRAY));
+                book.sync();
+            }
+        });
         protocol.registerClientbound(ClientboundBedrockPackets.CRAFTING_DATA, null, wrapper -> {
             wrapper.cancel();
             wrapper.user().get(CraftingRecipeStorage.class).read(wrapper);
@@ -839,6 +848,29 @@ public final class InventoryPackets {
             }
         });
 
+        protocol.registerServerbound(ServerboundPackets26_3.PLACE_RECIPE, null, wrapper -> {
+            wrapper.cancel();
+            final int containerId = wrapper.read(Types.VAR_INT);
+            final int recipeId = wrapper.read(Types.VAR_INT);
+            final boolean max = wrapper.read(Types.BOOLEAN);
+            final UserConnection user = wrapper.user();
+            if (!user.get(CraftingRecipeStorage.class).book().contains(recipeId)) {
+                return;
+            }
+            final InventoryTracker tracker = user.get(InventoryTracker.class);
+            final Container menu = tracker.getCurrentContainer();
+            if (menu != null && menu.javaContainerId() == containerId) {
+                queueRecipe(user, menu, recipeId, max);
+            } else if (containerId == ContainerID.CONTAINER_ID_INVENTORY.getValue() && !tracker.isAnyScreenOpen()
+                && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.SURVIVAL) {
+                final InventoryTracker.OpeningClick pending = tracker.queueOpeningClick(opened -> queueRecipe(user, opened, recipeId, max));
+                if (pending == InventoryTracker.OpeningClick.OPEN) {
+                    PacketFactory.sendBedrockOpenInventory(user);
+                } else if (pending == InventoryTracker.OpeningClick.RESYNC) {
+                    PacketFactory.sendJavaContainerSetContent(user, tracker.getInventoryContainer());
+                }
+            }
+        });
         protocol.registerServerbound(ServerboundPackets26_3.CONTAINER_CLICK, null, wrapper -> {
             wrapper.cancel();
             final int containerId = wrapper.read(Types.VAR_INT); // container id
@@ -1110,6 +1142,10 @@ public final class InventoryPackets {
         return container == inventoryTracker.getInventoryContainer()
             || container == inventoryTracker.getArmorContainer()
             || container == inventoryTracker.getOffhandContainer();
+    }
+
+    private static void queueRecipe(final UserConnection user, final Container menu, final int recipeId, final boolean max) {
+        user.get(InventoryRequestTracker.class).executeWhenIdle(() -> user.get(CraftingRecipeStorage.class).book().place(menu, recipeId, max));
     }
 
     private static void queueClick(final UserConnection user, final Container menu, final int containerId, final int revision,
