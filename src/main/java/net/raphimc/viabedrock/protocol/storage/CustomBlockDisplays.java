@@ -164,12 +164,16 @@ final class CustomBlockDisplays {
         final int id = this.user.get(EntityTracker.class).getNextJavaEntityId();
         final UUID uuid = UUID.randomUUID();
         final EntityTypes26_4 type = EntityTypes26_4.ITEM_DISPLAY;
+        // Java disables frustum culling for displays with zero width or height. Enclose
+        // the rotated three-block model volume and keep the visual origin at cell centre.
+        final float scale = model.scale();
+        final float radius = 3F * Math.max(1F, scale);
         final PacketWrapper spawn = PacketWrapper.create(ClientboundPackets26_4.ADD_ENTITY, this.user);
         spawn.write(Types.VAR_INT, id);
         spawn.write(Types.UUID, uuid);
         spawn.write(Types.VAR_INT, type.getId());
         spawn.write(Types.DOUBLE, position.x() + 0.5D);
-        spawn.write(Types.DOUBLE, position.y() + 0.5D);
+        spawn.write(Types.DOUBLE, position.y() + 0.5D - radius);
         spawn.write(Types.DOUBLE, position.z() + 0.5D);
         spawn.write(Types.LOW_PRECISION_VECTOR, Vector3d.ZERO);
         spawn.write(Types.BYTE, (byte) 0);
@@ -189,10 +193,15 @@ final class CustomBlockDisplays {
             VersionedTypes.V26_4.entityDataTypes.itemType, item);
         final PacketWrapper metadata = PacketWrapper.create(ClientboundPackets26_4.SET_ENTITY_DATA, this.user);
         metadata.write(Types.VAR_INT, id);
-        final float scale = model.scale();
         final var scaleData = new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.SCALE),
             VersionedTypes.V26_4.entityDataTypes.vector3FType, new Vector3f(scale, scale, scale));
-        metadata.write(VersionedTypes.V26_4.entityDataList, List.of(itemData, scaleData, brightnessData(brightness)));
+        final var translation = new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.TRANSLATION),
+            VersionedTypes.V26_4.entityDataTypes.vector3FType, new Vector3f(0F, radius, 0F));
+        final var width = new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.WIDTH),
+            VersionedTypes.V26_4.entityDataTypes.floatType, 2F * radius);
+        final var height = new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.HEIGHT),
+            VersionedTypes.V26_4.entityDataTypes.floatType, 2F * radius);
+        metadata.write(VersionedTypes.V26_4.entityDataList, List.of(itemData, scaleData, translation, width, height, brightnessData(brightness)));
         metadata.send(BedrockProtocol.class);
         return id;
     }

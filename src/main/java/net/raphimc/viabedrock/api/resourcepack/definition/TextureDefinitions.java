@@ -17,8 +17,10 @@
  */
 package net.raphimc.viabedrock.api.resourcepack.definition;
 
+import com.viaversion.viaversion.libs.gson.JsonArray;
 import com.viaversion.viaversion.libs.gson.JsonElement;
 import com.viaversion.viaversion.libs.gson.JsonObject;
+import com.viaversion.viaversion.util.GsonUtil;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.resourcepack.ResourcePack;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
@@ -30,12 +32,62 @@ public class TextureDefinitions {
 
     private final Map<String, List<ItemTextureDefinition>> itemTextures = new HashMap<>();
     private final Map<String, List<ItemTextureDefinition>> terrainTextures = new HashMap<>();
+    private final Map<String, Flipbook> flipbooks = new HashMap<>();
+    private final Set<String> animatedTextures = new HashSet<>();
 
     public TextureDefinitions(final ResourcePackStorage resourcePackStorage) {
         for (ResourcePack pack : resourcePackStorage.getPackStackBottomToTop()) {
             this.readAtlas(pack, "textures/item_texture.json", "atlas.items", this.itemTextures);
             this.readAtlas(pack, "textures/terrain_texture.json", "atlas.terrain", this.terrainTextures);
+            this.readFlipbooks(pack);
         }
+        this.flipbooks.values().forEach(book -> this.animatedTextures.add(book.texture()));
+    }
+
+    private void readFlipbooks(final ResourcePack pack) {
+        final String path = "textures/flipbook_textures.json";
+        final String data = pack.content().getString(path);
+        if (data == null) {
+            return;
+        }
+        final JsonArray entries;
+        try {
+            entries = GsonUtil.getGson().fromJson(data, JsonArray.class);
+        } catch (final RuntimeException e) {
+            ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Failed to parse " + path + " in pack " + pack.key(), e);
+            return;
+        }
+        if (entries == null) {
+            return;
+        }
+        for (final JsonElement entry : entries) {
+            try {
+                final JsonObject json = entry.getAsJsonObject();
+                final String tile = json.get("atlas_tile").getAsString();
+                final String texture = json.get("flipbook_texture").getAsString();
+                final int ticks = json.has("ticks_per_frame") ? json.get("ticks_per_frame").getAsInt() : 1;
+                final boolean blend = json.has("blend_frames") && json.get("blend_frames").getAsBoolean();
+                final List<Integer> frames = new ArrayList<>();
+                if (json.has("frames")) {
+                    for (final JsonElement frame : json.getAsJsonArray("frames")) {
+                        frames.add(frame.getAsInt());
+                    }
+                }
+                if (ticks > 0 && !texture.isEmpty()) {
+                    this.flipbooks.put(tile, new Flipbook(texture, ticks, blend, List.copyOf(frames)));
+                }
+            } catch (final RuntimeException ignored) {
+                // A malformed optional animation must not discard the rest of the atlas.
+            }
+        }
+    }
+
+    public Flipbook flipbook(final String tile) {
+        return this.flipbooks.get(tile);
+    }
+
+    public boolean isAnimatedTexture(final String path) {
+        return this.animatedTextures.contains(path);
     }
 
     private void readAtlas(final ResourcePack pack, final String path, final String atlas,
@@ -101,6 +153,8 @@ public class TextureDefinitions {
     public Map<String, List<ItemTextureDefinition>> terrainTextures() {
         return Collections.unmodifiableMap(this.terrainTextures);
     }
+
+    public record Flipbook(String texture, int ticks, boolean blend, List<Integer> frames) { }
 
     public record ItemTextureDefinition(String name, String texturePath) {
     }

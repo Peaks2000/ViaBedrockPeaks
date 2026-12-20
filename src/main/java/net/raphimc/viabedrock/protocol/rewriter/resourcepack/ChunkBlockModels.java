@@ -76,7 +76,12 @@ final class ChunkBlockModels {
             if (image == null) {
                 return -1;
             }
-            output.put("assets/viabedrock/textures/block/" + path + ".png", image);
+            final String blockPath = "assets/viabedrock/textures/block/" + path + ".png";
+            output.put(blockPath, image);
+            final byte[] metadata = output.get("assets/viabedrock/textures/item/" + path + ".png.mcmeta");
+            if (metadata != null) {
+                output.put(blockPath + ".mcmeta", metadata);
+            }
             terrain.getAsJsonObject("textures").addProperty(face.getKey(), "viabedrock:block/" + path);
         }
 

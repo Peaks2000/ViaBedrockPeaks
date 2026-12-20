@@ -8,6 +8,7 @@ import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.NumberTag;
 import com.viaversion.nbt.tag.StringTag;
 import com.viaversion.viaversion.api.minecraft.item.data.ItemModel;
+import com.viaversion.viaversion.libs.gson.JsonArray;
 import com.viaversion.viaversion.libs.gson.JsonObject;
 import com.viaversion.viaversion.util.Key;
 import net.raphimc.viabedrock.ViaBedrock;
@@ -17,6 +18,7 @@ import net.raphimc.viabedrock.api.resourcepack.ResourcePack;
 import net.raphimc.viabedrock.api.resourcepack.content.Content;
 import net.raphimc.viabedrock.api.resourcepack.content.InMemoryContent;
 import net.raphimc.viabedrock.api.resourcepack.definition.BlockDefinitions.BlockDefinition;
+import net.raphimc.viabedrock.api.resourcepack.definition.TextureDefinitions;
 import net.raphimc.viabedrock.api.util.MoLangEngine;
 import net.raphimc.viabedrock.api.util.StringUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
@@ -34,6 +36,7 @@ import team.unnamed.mocha.runtime.value.MutableObjectBinding;
 import team.unnamed.mocha.runtime.value.Value;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -457,11 +460,56 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
             if (image == null) {
                 continue;
             }
-            final String javaPath = this.getJavaTexturePath(path);
-            output.putPngImage("assets/viabedrock/textures/" + javaPath + ".png", image);
+            final byte[] png = image.getPngBytes();
+            final JsonObject metadata = animation(storage.getTextures(), alias, path, png);
+            final String javaPath = this.getJavaTexturePath(path + (metadata == null ? "" : "/" + alias));
+            final String file = "assets/viabedrock/textures/" + javaPath + ".png";
+            output.put(file, png);
+            if (metadata != null) {
+                output.putJson(file + ".mcmeta", metadata);
+            }
             return "viabedrock:" + javaPath;
         }
         return null;
+    }
+
+    private static JsonObject animation(final TextureDefinitions textures, final String alias, final String path, final byte[] png) {
+        final var flipbook = textures.flipbook(alias);
+        // CubeCraft's static trim uses a separate strip with the same layout as the animated trim.
+        final boolean firstFrame = flipbook == null && textures.isAnimatedTexture(path + "_animated");
+        if (!firstFrame && (flipbook == null || !path.equals(flipbook.texture()))) {
+            return null;
+        }
+
+        // Read IHDR without inflating an image for every face of every permutation.
+        if (png.length < 24) {
+            return null;
+        }
+        final ByteBuffer header = ByteBuffer.wrap(png);
+        final int width = header.getInt(16);
+        final int height = header.getInt(20);
+        if (width <= 0 || height <= width || height % width != 0) {
+            return null;
+        }
+        final JsonObject animation = new JsonObject();
+        if (!firstFrame) {
+            animation.addProperty("frametime", flipbook.ticks());
+            animation.addProperty("interpolate", flipbook.blend());
+        }
+        final List<Integer> frames = firstFrame ? List.of(0) : flipbook.frames();
+        if (!frames.isEmpty()) {
+            final JsonArray indices = new JsonArray();
+            for (final int frame : frames) {
+                if (frame < 0 || frame >= height / width) {
+                    return null;
+                }
+                indices.add(frame);
+            }
+            animation.add("frames", indices);
+        }
+        final JsonObject metadata = new JsonObject();
+        metadata.add("animation", animation);
+        return metadata;
     }
 
     private record Permutation(List<Expression> condition, CompoundTag components) { }
