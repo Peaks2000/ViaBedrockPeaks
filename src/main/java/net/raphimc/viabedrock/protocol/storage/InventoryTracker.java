@@ -24,6 +24,7 @@ import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.libs.fastutil.ints.IntObjectPair;
 import net.lenni0451.mcstructs_bedrock.forms.Form;
 import net.raphimc.viabedrock.ViaBedrock;
+import net.raphimc.viabedrock.api.model.container.ChestContainer;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.model.container.dynamic.BundleContainer;
 import net.raphimc.viabedrock.api.model.container.player.ArmorContainer;
@@ -200,6 +201,13 @@ public class InventoryTracker extends StoredObject {
             }
         }
 
+        if (this.currentContainer instanceof ChestContainer chest && chest.awaitingContents()) {
+            if (chest.tickContentTimeout()) {
+                this.markPendingClose(this.currentContainer);
+                PacketFactory.sendBedrockContainerClose(this.user(), this.pendingCloseContainer.containerId(), ContainerType.NONE);
+            }
+            return;
+        }
         if (this.currentContainer != null && this.currentContainer.position() != null) {
             if (this.currentContainer.type() == ContainerType.INVENTORY) {
                 return;
@@ -421,6 +429,15 @@ public class InventoryTracker extends StoredObject {
             this.cancelOpeningClicks();
         }
         this.currentContainer = container;
+    }
+
+    public ChestContainer resolveChestContents(final ChestContainer chest, final int slots) {
+        if (this.currentContainer != chest || !chest.awaitingContents()) {
+            throw new IllegalStateException("No matching pending chest");
+        }
+        final ChestContainer resolved = chest.resolveContentSize(slots);
+        this.currentContainer = resolved;
+        return resolved;
     }
 
     public Container getPendingCloseContainer() {

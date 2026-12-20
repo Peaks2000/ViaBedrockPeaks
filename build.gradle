@@ -158,3 +158,6 @@ registerToolTask("testBlockPalette", "net.raphimc.viabedrock.protocol.rewriter.B
 
 registerToolTask("testInteractionMarkers", "net.raphimc.viabedrock.protocol.packet.InteractionMarkerTest",
     "Checks custom interaction marker dimensions and ordinary mob fallback")
+
+registerToolTask("testServerMenus", "net.raphimc.viabedrock.protocol.packet.ServerMenuTest",
+    "Checks four-row virtual menus and physical container validation")

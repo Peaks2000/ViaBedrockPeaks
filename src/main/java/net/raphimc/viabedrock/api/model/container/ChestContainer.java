@@ -28,12 +28,16 @@ import net.raphimc.viabedrock.protocol.model.FullContainerName;
 public class ChestContainer extends Container {
 
     private final ContainerEnumName containerName;
+    private int pendingContentTicks;
 
     public ChestContainer(final UserConnection user, final byte containerId, final TextComponent title,
                           final BlockPosition position, final int size, final String blockTag) {
         super(user, containerId, ContainerType.CONTAINER, title, position, size,
             CustomBlockTags.CHEST, CustomBlockTags.TRAPPED_CHEST, CustomBlockTags.ENDER_CHEST,
             CustomBlockTags.BARREL, CustomBlockTags.SHULKER_BOX);
+        if (position != null && !this.isValidBlockTag(blockTag)) {
+            this.pendingContentTicks = 20;
+        }
         if (CustomBlockTags.BARREL.equals(blockTag)) {
             this.containerName = ContainerEnumName.BarrelContainer;
         } else if (CustomBlockTags.SHULKER_BOX.equals(blockTag)) {
@@ -41,6 +45,24 @@ public class ChestContainer extends Container {
         } else {
             this.containerName = ContainerEnumName.LevelEntityContainer;
         }
+    }
+
+    public boolean awaitingContents() {
+        return this.pendingContentTicks > 0;
+    }
+
+    public boolean tickContentTimeout() {
+        return this.awaitingContents() && --this.pendingContentTicks == 0;
+    }
+
+    // A four-row generic menu cannot be a Bedrock chest, barrel or shulker box.
+    // Only classify it at open, never after an actual chest has been removed.
+    public ChestContainer resolveContentSize(final int slots) {
+        if (!this.awaitingContents()) {
+            return this;
+        }
+        this.pendingContentTicks = 0;
+        return slots == 36 ? new ChestContainer(this.user, this.containerId, this.title, null, slots, null) : this;
     }
 
     @Override

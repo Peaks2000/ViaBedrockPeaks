@@ -155,7 +155,7 @@ public final class InventoryPackets {
             }
             final BedrockBlockEntity blockEntity = chunkTracker.getBlockEntity(position);
             final String blockTag = blockStateRewriter.tag(chunkTracker.getBlockState(position));
-            TextComponent title = new TranslationComponent("container." + blockTag);
+            TextComponent title = new TranslationComponent("container." + (type == ContainerType.CONTAINER && blockTag == null ? "chest" : blockTag));
             if (blockEntity != null && blockEntity.tag().get("CustomName") instanceof StringTag customNameTag) {
                 title = TextUtil.stringToTextComponent(wrapper.user().get(ResourcePackStorage.class).getTexts().translate(customNameTag.getValue()));
             }
@@ -189,6 +189,12 @@ public final class InventoryPackets {
                 }
             }
             inventoryTracker.setCurrentContainer(container);
+            if (container instanceof ChestContainer chest && chest.awaitingContents()) {
+                // ContainerOpen has no row count. Wait for the matching contents
+                // before choosing the Java menu for a container without a backing block.
+                wrapper.cancel();
+                return;
+            }
 
             wrapper.write(Types.VAR_INT, (int) containerId); // container id
             final int javaMenu = container instanceof ChestContainer && container.size() == 54
@@ -319,7 +325,15 @@ public final class InventoryPackets {
             final BedrockItem storageItem = wrapper.read(itemRewriter.newItemType()); // storage item
 
             final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
-            final Container container = inventoryTracker.getContainerClientbound((byte) containerId, containerName, storageItem);
+            Container container = inventoryTracker.getContainerClientbound((byte) containerId, containerName, storageItem);
+            if (container instanceof ChestContainer chest && chest.awaitingContents()) {
+                container = inventoryTracker.resolveChestContents(chest, items.length);
+                final PacketWrapper open = PacketWrapper.create(ClientboundPackets26_4.OPEN_SCREEN, wrapper.user());
+                open.write(Types.VAR_INT, (int) container.javaContainerId());
+                open.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaMenu("minecraft:generic_9x" + container.size() / 9));
+                open.write(Types.TAG, TextUtil.textComponentToNbt(container.title()));
+                open.send(BedrockProtocol.class);
+            }
             if (container != null && container.setItems(items)) {
                 if (preserveCreativeCursor(wrapper.user(), inventoryTracker, container)) {
                     wrapper.cancel();
