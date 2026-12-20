@@ -298,10 +298,12 @@ public final class WorldPackets {
                             sections[i].applyPendingBlockUpdates(chunkTracker.bedrockAirId());
                         }
                         if (gameSession.getBedrockVanillaVersion().isLowerThan("1.18.0")) {
-                            final byte[] biomeData = new byte[256];
-                            dataBuf.readBytes(biomeData);
+                            // A legacy template still uses a flat 16x16 biome table. On
+                            // 26.70 its entries are little-endian shorts, even on old worlds.
+                            final int wire = protocol.wireProtocolVersion(wrapper.user().get(HandshakeStorage.class).protocolVersion());
+                            final BedrockBiomeArray biomeData = BedrockBiomeArray.read(dataBuf, wire >= 2259);
                             for (ChunkSection section : sections) {
-                                section.addPalette(PaletteType.BIOMES, new BedrockBiomeArray(biomeData));
+                                section.addPalette(PaletteType.BIOMES, biomeData.copy());
                             }
                         } else {
                             for (int i = 0; i < sections.length; i++) {

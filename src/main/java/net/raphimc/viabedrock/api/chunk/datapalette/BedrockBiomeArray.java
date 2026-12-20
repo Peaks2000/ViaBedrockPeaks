@@ -17,16 +17,29 @@
  */
 package net.raphimc.viabedrock.api.chunk.datapalette;
 
+import io.netty.buffer.ByteBuf;
+
 public class BedrockBiomeArray implements DefaultedDataPalette {
 
-    private final byte[] biomes;
+    private final int[] biomes;
 
     public BedrockBiomeArray() {
-        this.biomes = new byte[16 * 16];
+        this.biomes = new int[16 * 16];
     }
 
     public BedrockBiomeArray(final byte[] biomes) {
-        this.biomes = biomes;
+        this();
+        for (int i = 0; i < this.biomes.length; i++) {
+            this.biomes[i] = Byte.toUnsignedInt(biomes[i]);
+        }
+    }
+
+    public static BedrockBiomeArray read(final ByteBuf buffer, final boolean wideIds) {
+        final BedrockBiomeArray palette = new BedrockBiomeArray();
+        for (int i = 0; i < palette.size(); i++) {
+            palette.setIdAt(i, wideIds ? buffer.readUnsignedShortLE() : buffer.readUnsignedByte());
+        }
+        return palette;
     }
 
     @Override
@@ -36,16 +49,16 @@ public class BedrockBiomeArray implements DefaultedDataPalette {
 
     @Override
     public int idAt(final int sectionCoordinate) {
-        return this.biomes[sectionCoordinate] & 255;
+        return this.biomes[sectionCoordinate];
     }
 
     @Override
     public void setIdAt(final int sectionCoordinate, final int id) {
-        if (id > 255) {
-            throw new IllegalArgumentException("Too large biome id: " + id);
+        if (id < 0 || id > 65535) {
+            throw new IllegalArgumentException("Invalid biome id: " + id);
         }
 
-        this.biomes[sectionCoordinate] = (byte) id;
+        this.biomes[sectionCoordinate] = id;
     }
 
     @Override
@@ -83,7 +96,9 @@ public class BedrockBiomeArray implements DefaultedDataPalette {
     }
 
     public BedrockBiomeArray copy() {
-        return new BedrockBiomeArray(this.biomes.clone());
+        final BedrockBiomeArray result = new BedrockBiomeArray();
+        System.arraycopy(this.biomes, 0, result.biomes, 0, this.biomes.length);
+        return result;
     }
 
 }
