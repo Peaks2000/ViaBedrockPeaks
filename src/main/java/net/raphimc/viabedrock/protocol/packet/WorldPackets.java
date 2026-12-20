@@ -78,16 +78,6 @@ public final class WorldPackets {
 
     private static final int SPONGE_REFRESH_RADIUS = 6;
 
-    // A host can keep mining the same position after PredictDestroyBlock.
-    // End that action only once the host confirms air, before a replacement
-    // can inherit the old break. A newer mining action invalidates the wait.
-    private static void finishConfirmedBreak(final UserConnection user, final BlockPosition position) {
-        if (user.get(BlockPlacementPredictionTracker.class).consumeBreakEnd(position, System.nanoTime())) {
-            final ClientPlayerEntity player = user.get(EntityTracker.class).getClientPlayer();
-            player.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.AbortDestroyBlock, position, 0));
-        }
-    }
-
     private static final PacketHandler UPDATE_BLOCK_HANDLER = wrapper -> {
         final ChunkTracker chunkTracker = wrapper.user().get(ChunkTracker.class);
         final BlockStateRewriter blockStateRewriter = wrapper.user().get(BlockStateRewriter.class);
@@ -657,6 +647,16 @@ public final class WorldPackets {
             wrapper.write(BedrockTypes.BLOCK_POSITION, position); // position
             wrapper.write(BedrockTypes.NETWORK_TAG, signTag.copy()); // block entity tag
         });
+    }
+
+    // A host can keep mining the same position after PredictDestroyBlock.
+    // End that action only once the host confirms air, before a replacement
+    // can inherit the old break. A newer mining action invalidates the wait.
+    private static void finishConfirmedBreak(final UserConnection user, final BlockPosition position) {
+        if (user.get(BlockPlacementPredictionTracker.class).consumeBreakEnd(position, System.nanoTime())) {
+            final ClientPlayerEntity player = user.get(EntityTracker.class).getClientPlayer();
+            player.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.AbortDestroyBlock, position, 0));
+        }
     }
 
     private static void scheduleSpongeRefresh(final ChunkTracker chunkTracker, final BlockStateRewriter blockStateRewriter,
