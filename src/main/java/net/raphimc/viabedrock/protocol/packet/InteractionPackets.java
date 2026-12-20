@@ -267,7 +267,6 @@ public final class InteractionPackets {
             final Integer unchanged = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.UNCHANGED_USE_SEQUENCE).getAndSet(null);
             final BlockPosition target = insideBlock ? position : position.getRelative(face);
             BedrockItem transactionItem = heldItem;
-            boolean buildSwing = false;
             if (unchanged == null || unchanged != sequence) {
                 final int doorOffset = wrapper.user().get(BlockStateRewriter.class).doorNeighborOffset(clickedState);
                 if (doorOffset != 0) {
@@ -278,10 +277,6 @@ public final class InteractionPackets {
                 // A changed block elsewhere (e.g. an interaction) is not a new support at the target.
                 final int placedState = hint != null && javaState <= ProtocolConstants.JAVA_AIR_ID ? 0
                     : wrapper.user().get(ItemRewriter.class).placementBlockState(heldItem, direction, javaState);
-                // Java plays a placement swing locally without sending a punch.
-                // Require the changed target and a block item so that using a door,
-                // opening a container or clicking empty space never swings at it.
-                buildSwing = javaState > ProtocolConstants.JAVA_AIR_ID && heldItem.blockRuntimeId() != 0;
                 if (placedState != 0 && clientPlayer.javaGameMode() == GameMode.SURVIVAL) {
                     transactionItem = predictions.trackBridgePlacement(sequence, position, target, placedState, now,
                         inventory.getSelectedHotbarSlot(), heldItem);
@@ -292,9 +287,6 @@ public final class InteractionPackets {
             PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
 
             sendUseOn(wrapper, clientPlayer, inventory, position, target, direction, clickPosition, clickedState, false, transactionItem);
-            if (buildSwing) {
-                clientPlayer.sendSwingPacketToServer(ActorSwingSource.Build);
-            }
         });
         protocol.registerClientbound(ClientboundBedrockPackets.SET_ENTITY_LINK, ClientboundPackets26_4.SET_PASSENGERS, wrapper -> {
             final EntityTracker entityTracker = wrapper.user().get(EntityTracker.class);

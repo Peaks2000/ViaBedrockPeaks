@@ -36,7 +36,6 @@ import net.raphimc.viabedrock.api.model.entity.properties.EntityProperty;
 import net.raphimc.viabedrock.api.model.entity.properties.EntityPropertyList;
 import net.raphimc.viabedrock.api.util.TextUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
-import net.raphimc.viabedrock.protocol.data.enums.DyeColor;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorFlags;
 import net.raphimc.viabedrock.protocol.data.generated.java.EntityDataFields;
@@ -263,14 +262,6 @@ public final class EntityMetadataRewriter {
                 final int variant = readNumber(entityData).intValue();
 
                 switch (entity.javaType()) {
-                    case CUSHION -> {
-                        // Cushions carry the Bedrock dye id in VARIANT, even when COLOR_INDEX is zero.
-                        final DyeColor color = DyeColor.getByBedrockId(variant);
-                        if (color != null) {
-                            javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.COLOR),
-                                VersionedTypes.V26_4.entityDataTypes().dyeColorType, (int) color.javaId()));
-                        }
-                    }
                     case VILLAGER -> addVillagerData(entity, javaEntityData);
                     case WOLF -> {
                         final int javaVariant = switch (variant) {

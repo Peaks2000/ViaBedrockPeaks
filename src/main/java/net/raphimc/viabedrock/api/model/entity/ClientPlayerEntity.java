@@ -75,7 +75,6 @@ public class ClientPlayerEntity extends PlayerEntity {
     private boolean initiallySpawned;
     private boolean deadOnJoin;
     private boolean awaitingRespawn;
-    private boolean showingEndCredits;
     private DimensionChangeInfo dimensionChangeInfo;
     private long javaDimensionRespawnTick = Long.MIN_VALUE;
     private boolean wasInsideUnloadedChunk;
@@ -477,24 +476,15 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     public boolean isOnLadder() {
-        return "ladder".equals(this.feetBlockIdentifier());
-    }
-
-    public boolean isOnTwistingVines() {
-        final String block = this.feetBlockIdentifier();
-        return "twisting_vines".equals(block) || "twisting_vines_plant".equals(block);
-    }
-
-    private String feetBlockIdentifier() {
         final ChunkTracker chunks = this.user.get(ChunkTracker.class);
         final BlockStateRewriter rewriter = this.user.get(BlockStateRewriter.class);
         if (chunks == null || rewriter == null) {
-            return null;
+            return false;
         }
         final BlockPosition feet = new BlockPosition((int) Math.floor(this.position.x()),
             (int) Math.floor(this.position.y() - this.eyeOffset() + 0.001F), (int) Math.floor(this.position.z()));
         final BlockState state = rewriter.blockState(chunks.getBlockState(feet));
-        return state != null ? state.identifier() : null;
+        return state != null && "ladder".equals(state.identifier());
     }
 
     /**
@@ -552,34 +542,6 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public List<AuthInputBlockAction> authInputBlockActions() {
         return this.authInputBlockActions;
-    }
-
-    public void abortBlockBreaking(final BlockPosition position) {
-        final BlockBreakingInfo active = this.blockBreakingInfo;
-        this.blockBreakingInfo = null;
-        if (active != null && active.position().equals(position)) {
-            // A press and release can land in the same input frame. Drop only the
-            // unsent work for this target. Keep completed breaks and earlier aborts.
-            while (!this.authInputBlockActions.isEmpty()) {
-                final int index = this.authInputBlockActions.size() - 1;
-                final AuthInputBlockAction last = this.authInputBlockActions.get(index);
-                if (!position.equals(last.position())) {
-                    break;
-                }
-                if (last.action() == PlayerActionType.StartDestroyBlock) {
-                    this.authInputBlockActions.remove(index);
-                    if (this.authInputBlockActions.isEmpty()) {
-                        this.authInputData.remove(PlayerAuthInputData.PerformBlockActions);
-                    }
-                    return;
-                }
-                if (last.action() != PlayerActionType.ContinueDestroyBlock && last.action() != PlayerActionType.CrackBlock) {
-                    break;
-                }
-                this.authInputBlockActions.remove(index);
-            }
-        }
-        this.addAuthInputBlockAction(new AuthInputBlockAction(PlayerActionType.AbortDestroyBlock, position, 0));
     }
 
     public void addAuthInputBlockAction(final AuthInputBlockAction blockAction) {
@@ -657,26 +619,9 @@ public class ClientPlayerEntity extends PlayerEntity {
     // Once alive, ordinary deaths must use the normal Bedrock respawn handshake.
     void trackJoinHealth(final float health) {
         this.deadOnJoin = (this.deadOnJoin || !this.initiallySpawned) && health <= 0F;
-        if (health <= 0F) {
-            this.showingEndCredits = false;
-        }
         if (health > 0F) {
             this.awaitingRespawn = false;
         }
-    }
-
-    public boolean startEndCredits(final long runtimeId) {
-        if (runtimeId != this.runtimeId() || this.showingEndCredits || this.isDead()) {
-            return false;
-        }
-        this.showingEndCredits = true;
-        return true;
-    }
-
-    public boolean finishEndCredits() {
-        final boolean showing = this.showingEndCredits;
-        this.showingEndCredits = false;
-        return showing && !this.isDead();
     }
 
     // Immediate respawn may trigger multiple Java commands from the same death.
@@ -709,7 +654,6 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     public void setDimensionChangeInfo(final DimensionChangeInfo dimensionChangeInfo) {
-        this.showingEndCredits = false;
         this.dimensionChangeInfo = dimensionChangeInfo;
     }
 

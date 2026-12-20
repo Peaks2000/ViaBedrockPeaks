@@ -39,7 +39,6 @@ import net.raphimc.viabedrock.protocol.PlayerActionPacketFactory;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
-import net.raphimc.viabedrock.protocol.data.enums.Dimension;
 import net.raphimc.viabedrock.protocol.data.enums.Direction;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.AbilitiesIndex;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorFlags;
@@ -106,16 +105,6 @@ public final class ClientPlayerPackets {
     }
 
     public static void register(final BedrockProtocol protocol) {
-        protocol.registerClientbound(ClientboundBedrockPackets.SHOW_CREDITS, null, wrapper -> {
-            wrapper.cancel();
-            final long runtimeId = wrapper.read(BedrockTypes.UNSIGNED_VAR_LONG);
-            final int state = wrapper.read(BedrockTypes.VAR_INT);
-            final ClientPlayerEntity player = wrapper.user().get(EntityTracker.class).getClientPlayer();
-            if (state == ShowCreditsPacketPayload_CreditsState.Start.getValue()
-                && wrapper.user().get(ChunkTracker.class).getDimension() == Dimension.END && player.startEndCredits(runtimeId)) {
-                PacketFactory.sendJavaGameEvent(wrapper.user(), GameEventType.WIN_GAME, 1F);
-            }
-        });
         protocol.registerClientbound(ClientboundBedrockPackets.RESPAWN, ClientboundPackets26_4.RESPAWN, wrapper -> {
             final Position3f position = wrapper.read(BedrockTypes.POSITION_3F); // position
             final byte rawState = wrapper.read(Types.BYTE); // state
@@ -411,14 +400,6 @@ public final class ClientPlayerPackets {
 
             switch (action) {
                 case PERFORM_RESPAWN -> {
-                    // Closing Java's win screen sends the same command as respawning.
-                    // Bedrock waits for the credits acknowledgement before changing dimension.
-                    if (clientPlayer.finishEndCredits()) {
-                        wrapper.setPacketType(ServerboundBedrockPackets.SHOW_CREDITS);
-                        wrapper.write(BedrockTypes.UNSIGNED_VAR_LONG, clientPlayer.runtimeId());
-                        wrapper.write(BedrockTypes.VAR_INT, ShowCreditsPacketPayload_CreditsState.Finished.getValue());
-                        return;
-                    }
                     if (!clientPlayer.beginRespawnRequest()) {
                         wrapper.cancel();
                         return;
@@ -512,7 +493,8 @@ public final class ClientPlayerPackets {
                     clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.StartDestroyBlock, position, direction.ordinal()));
                 }
                 case ABORT_DESTROY_BLOCK -> {
-                    clientPlayer.abortBlockBreaking(position);
+                    clientPlayer.setBlockBreakingInfo(null);
+                    clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.AbortDestroyBlock, position, 0/*TODO: Figure this value out*/));
                 }
                 case STOP_DESTROY_BLOCK -> {
                     clientPlayer.cancelNextSwingPacket();
@@ -755,9 +737,7 @@ public final class ClientPlayerPackets {
                 clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Flying),
                 clientPlayer.inputFlags().contains(InputFlag.JUMP),
                 clientPlayer.inputFlags().contains(InputFlag.SHIFT),
-                // A vine carries upward momentum after release. Reasserting jump from
-                // that displacement starts another climb instead of letting gravity act.
-                clientPlayer.isOnClimbable() && !(positionDelta.y() > 0 && clientPlayer.isOnTwistingVines()),
+                clientPlayer.isOnClimbable(),
                 positionDelta.y()
             ));
             if (clientPlayer.inputFlags().contains(InputFlag.SPRINT)) {
