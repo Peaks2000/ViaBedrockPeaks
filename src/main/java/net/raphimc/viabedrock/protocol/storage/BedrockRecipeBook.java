@@ -10,7 +10,6 @@
 package net.raphimc.viabedrock.protocol.storage;
 
 import com.viaversion.viaversion.api.minecraft.HolderSet;
-import com.viaversion.viaversion.api.minecraft.data.StructuredData;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
@@ -19,6 +18,9 @@ import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.libs.fastutil.ints.IntArrayList;
 import com.viaversion.viaversion.libs.fastutil.ints.IntList;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.model.container.CraftingTableContainer;
 import net.raphimc.viabedrock.api.model.container.FurnaceContainer;
@@ -32,6 +34,7 @@ import net.raphimc.viabedrock.protocol.storage.CraftingRecipeStorage.Ingredient;
 import net.raphimc.viabedrock.protocol.storage.CraftingRecipeStorage.IngredientType;
 import net.raphimc.viabedrock.protocol.storage.CraftingRecipeStorage.Recipe;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -280,11 +283,32 @@ public final class BedrockRecipeBook {
 
     // Java puts variants in one selectable collection when category and group match.
     int group(final int station, final int category, final Item result) {
-        final Result key = new Result(station, category, result.identifier(), result.amount(), Map.copyOf(result.dataContainer().data()));
+        final Result key = new Result(station, category, result.identifier(), result.amount(), components(result));
         return this.groups.computeIfAbsent(key, ignored -> this.nextGroup++);
     }
 
-    private record Result(int station, int category, int item, int count, Map<StructuredDataKey<?>, StructuredData<?>> components) {
+    // Lore and model components contain arrays. Compare their encoded values, independent
+    // of object identity and the order in which components were added to the stack.
+    private static Map<StructuredDataKey<?>, ByteBuffer> components(final Item result) {
+        if (result.dataContainer().isEmpty()) {
+            return Map.of();
+        }
+        final Map<StructuredDataKey<?>, ByteBuffer> values = new HashMap<>();
+        final ByteBuf buffer = Unpooled.buffer();
+        try {
+            result.dataContainer().data().forEach((key, data) -> {
+                buffer.clear();
+                buffer.writeBoolean(data.isPresent());
+                data.write(buffer);
+                values.put(key, ByteBuffer.wrap(ByteBufUtil.getBytes(buffer)).asReadOnlyBuffer());
+            });
+            return values;
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private record Result(int station, int category, int item, int count, Map<StructuredDataKey<?>, ByteBuffer> components) {
     }
 
     record Layout(int group, boolean shaped, int width, int height, List<IntList> slots) {
