@@ -34,6 +34,7 @@ public final class MovementPredictionTracker {
     private long lastTakeoffTick = -1;
     private long lastClimbingTick = -1;
     private long pendingExternalMotionTick = -1;
+    private long lastDryMotionTick = -1;
     private long lastWaterContactTick = -1;
     private long waterMotionArrivalTick = -1;
 
@@ -44,6 +45,7 @@ public final class MovementPredictionTracker {
         this.lastTakeoffTick = -1;
         this.lastClimbingTick = -1;
         this.pendingExternalMotionTick = -1;
+        this.lastDryMotionTick = -1;
         this.lastWaterContactTick = -1;
         this.waterMotionArrivalTick = -1;
     }
@@ -61,6 +63,7 @@ public final class MovementPredictionTracker {
         if (serverTick > this.pendingExternalMotionTick && serverTick > 0L && serverTick <= currentTick && currentTick - serverTick <= EXTERNAL_MOTION_RECONCILE_TICKS) {
             this.pendingExternalMotionTick = serverTick;
             this.waterMotionArrivalTick = waterContact ? currentTick : -1L;
+            this.lastDryMotionTick = waterContact ? -1L : serverTick;
         }
     }
 
@@ -227,18 +230,33 @@ public final class MovementPredictionTracker {
             && currentTick - this.pendingExternalMotionTick <= EXTERNAL_MOTION_RECONCILE_TICKS
             && !collisionReplay && !authoritativeOnGround && !currentOnGround
             && (authoritativeVelocity.y() > CORRECTION_EPSILON || surfaceStop) && laterMovement.y() > CORRECTION_EPSILON;
-        final boolean stabilizeVertical = historical && !waterImpulse && (continuousVerticalMovement || recentlyExitedClimb
+        // The first correction after a dry hit contains the host's entire
+        // post-impact state. A newer local step may be the same impulse or
+        // even a landing predicted before the hit reached us.
+        final boolean dryImpulse = this.pendingExternalMotionTick > 0 && this.waterMotionArrivalTick < 0
+            && tick == this.pendingExternalMotionTick + 1 && currentTick == tick + 1
+            && !collisionReplay && !continuousVerticalMovement && !authoritativeOnGround
+            && (currentOnGround && !correctedSnapshot.onGround() && authoritativePosition.y() > currentPosition.y()
+                || !currentOnGround && laterMovement.y() > CORRECTION_EPSILON && matchesAirStep(laterMovement, authoritativeVelocity));
+        final boolean stabilizeVertical = historical && !waterImpulse && !dryImpulse && (continuousVerticalMovement || recentlyExitedClimb
             || (laterVerticalDescent && currentOnGround) || laterLanding
             || (laterNonAscendingPosition && verticalStabilizationInput) || newerTakeoff || newerGroundedStep);
 
         // A late impulse can make the first airborne Java tick correspond to an ascent the
         // host has already simulated. Replaying that same displacement doubles the knockback.
-        final boolean overlappingImpulse = currentTick == tick + 1 && this.lastTakeoffTick == currentTick
+        final boolean delayedTakeoff = currentTick == tick + 1 && this.lastTakeoffTick == currentTick
             && this.pendingExternalMotionTick >= 0 && tick > this.pendingExternalMotionTick
             && currentTick - this.pendingExternalMotionTick <= EXTERNAL_MOTION_RECONCILE_TICKS
             && correctedSnapshot.onGround() && !authoritativeOnGround && !currentOnGround
             && !collisionReplay && !continuousVerticalMovement && authoritativeVelocity.y() > CORRECTION_EPSILON
             && authoritativePosition.y() > currentPosition.y() && laterMovement.y() > CORRECTION_EPSILON;
+        // A follow-up may confirm the exact point already reached by a late
+        // impulse. It must not add the displacement again after velocity sync.
+        final boolean confirmedImpulse = this.lastDryMotionTick >= 0 && tick > this.lastDryMotionTick
+            && currentTick - this.lastDryMotionTick <= EXTERNAL_MOTION_RECONCILE_TICKS && currentTick == tick + 1
+            && !collisionReplay && !continuousVerticalMovement && currentOnGround == authoritativeOnGround
+            && currentPosition.distanceTo(authoritativePosition) <= CORRECTION_EPSILON;
+        final boolean overlappingImpulse = delayedTakeoff || dryImpulse || confirmedImpulse;
         final Position3f replayDelta = overlappingImpulse || waterImpulse ? authoritativePosition.subtract(currentPosition) : correctionDelta;
 
         this.snapshots.tailMap(tick, true).replaceAll((snapshotTick, snapshot) -> {
@@ -262,7 +280,7 @@ public final class MovementPredictionTracker {
 
         // An older correction must not overwrite the current collision state. A correction
         // for the current tick, however, carries the authoritative on-ground value for it.
-        final boolean replayedOnGround = tick == currentTick ? authoritativeOnGround : currentOnGround;
+        final boolean replayedOnGround = tick == currentTick || dryImpulse ? authoritativeOnGround : currentOnGround;
         return new Correction(replayedPosition, replayedOnGround, true, stabilizeX && !preserveX,
             stabilizeZ && !preserveZ, stabilizeVertical, waterImpulse);
     }
@@ -285,6 +303,19 @@ public final class MovementPredictionTracker {
                     MathUtil.wrapDegrees(motion.rotation().y() + yawDelta))));
         });
         return this.snapshots.lastEntry().getValue().vehicleMotion();
+    }
+
+    private static boolean matchesAirStep(final Position3f movement, final Position3f velocity) {
+        // The first step from solid ground also includes the block's friction.
+        if (Math.abs((movement.y() - 0.08F) * 0.98F - velocity.y()) > 0.001F) {
+            return false;
+        }
+        return matchesDrag(movement, velocity, 0.91F) || matchesDrag(movement, velocity, 0.91F * 0.6F);
+    }
+
+    private static boolean matchesDrag(final Position3f movement, final Position3f velocity, final float drag) {
+        return Math.abs(movement.x() * drag - velocity.x()) <= 0.001F
+            && Math.abs(movement.z() * drag - velocity.z()) <= 0.001F;
     }
 
     private static boolean rejectedMovement(final float movement, final float correction, final float velocity,

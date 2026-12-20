@@ -64,6 +64,10 @@ import java.util.logging.Level;
 
 public class ClientPlayerEntity extends PlayerEntity {
 
+    private static final EntityAttribute.Modifier SPRINT_BOOST = new EntityAttribute.Modifier(
+            "d208fc00-42aa-4aad-9276-d5446530de43", "Sprinting speed boost", 0.3F,
+            AttributeModifierOperation.OPERATION_MULTIPLY_TOTAL, AttributeOperands.OPERAND_CURRENT, false);
+
     private final AtomicInteger teleportId = new AtomicInteger(1);
     private final GameSessionStorage gameSession;
 
@@ -108,6 +112,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private GameMode javaGameMode;
     private boolean cancelNextSwingPacket;
     private BlockBreakingInfo blockBreakingInfo;
+    private int lastMiningSwingTick;
     private boolean clientSwimming;
     private boolean localSwimStroke;
     private boolean clientClimbing;
@@ -278,7 +283,19 @@ public class ClientPlayerEntity extends PlayerEntity {
         this.sendSwingPacketToServer(ActorSwingSource.Attack);
     }
 
+    public boolean repeatMiningSwing() {
+        // Java sends a punch every tick, but the arm takes six ticks to swing.
+        if (this.blockBreakingInfo == null || this.age - this.lastMiningSwingTick < 6) {
+            return false;
+        }
+        this.lastMiningSwingTick = this.age;
+        return true;
+    }
+
     public void sendSwingPacketToServer(final ActorSwingSource source) {
+        if (source == ActorSwingSource.Mine) {
+            this.lastMiningSwingTick = this.age;
+        }
         final PacketWrapper animate = PacketWrapper.create(ServerboundBedrockPackets.ANIMATE, this.user);
         PlayerActionPacketFactory.writeSwing(animate, this.runtimeId, source);
         animate.sendToServer(BedrockProtocol.class);
@@ -723,9 +740,9 @@ public class ClientPlayerEntity extends PlayerEntity {
 
         final EntityAttribute oldMovementAttribute = this.attributes.get("minecraft:movement");
         final List<EntityAttribute.Modifier> modifiers = new ArrayList<>(Arrays.asList(oldMovementAttribute.modifiers()));
-        modifiers.removeIf(modifier -> modifier.id().equals("d208fc00-42aa-4aad-9276-d5446530de43") && modifier.name().equals("Sprinting speed boost") && modifier.operation() == AttributeModifierOperation.OPERATION_MULTIPLY_TOTAL);
+        modifiers.removeIf(modifier -> modifier.id().equals(SPRINT_BOOST.id()) && modifier.name().equals(SPRINT_BOOST.name()) && modifier.operation() == SPRINT_BOOST.operation());
         if (this.sprinting) {
-            modifiers.add(new EntityAttribute.Modifier("d208fc00-42aa-4aad-9276-d5446530de43", "Sprinting speed boost", 0.3F, AttributeModifierOperation.OPERATION_MULTIPLY_TOTAL, AttributeOperands.OPERAND_CURRENT, false));
+            modifiers.add(SPRINT_BOOST);
         }
         final EntityAttribute newMovementAttribute = oldMovementAttribute.withModifiers(modifiers.toArray(new EntityAttribute.Modifier[0]));
         // Compute the current value, as the client only updates it when a modifier is changed by itself
@@ -821,6 +838,19 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     @Override
     protected boolean translateAttribute(final EntityAttribute attribute, final PacketWrapper javaAttributes, final AtomicInteger attributeCount, final List<EntityData> javaEntityData) {
+        // Java removes its sprint modifier immediately when Shift is pressed.
+        // Folding our own boost into the base leaves one extra sprint step until
+        // the following attribute update. Preserve unrelated server modifiers.
+        if ("minecraft:movement".equals(attribute.name()) && Arrays.asList(attribute.modifiers()).contains(SPRINT_BOOST)) {
+            javaAttributes.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaEntityAttributes().get(Attributes.MOVEMENT_SPEED));
+            javaAttributes.write(Types.DOUBLE, attribute.computeClampedValue() / (1D + SPRINT_BOOST.amount()));
+            javaAttributes.write(Types.VAR_INT, 1);
+            javaAttributes.write(Types.STRING, "minecraft:sprinting");
+            javaAttributes.write(Types.DOUBLE, (double) SPRINT_BOOST.amount());
+            javaAttributes.write(Types.BYTE, (byte) 2); // add_multiplied_total
+            attributeCount.incrementAndGet();
+            return true;
+        }
         return switch (attribute.name()) {
             case "minecraft:health", "minecraft:player.hunger", "minecraft:player.saturation" -> {
                 final EntityAttribute health = attribute.name().equals("minecraft:health") ? attribute : this.attributes.get("minecraft:health");

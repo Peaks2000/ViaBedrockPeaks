@@ -915,9 +915,10 @@ public final class ClientPlayerPackets {
             );
             if (swingHandling.forwardAnimation()) {
                 PlayerActionPacketFactory.writeSwing(wrapper, clientPlayer.runtimeId(), ActorSwingSource.Attack);
+            } else if (clientPlayer.repeatMiningSwing()) {
+                PlayerActionPacketFactory.writeSwing(wrapper, clientPlayer.runtimeId(), ActorSwingSource.Mine);
             } else {
-                // Java animates the hand on every mining tick. Bedrock needs only the explicit
-                // start animation; forwarding the repeats echoes attack.nodamage after the break.
+                // A pending break or a held click without a target is not an attack.
                 wrapper.cancel();
             }
 
