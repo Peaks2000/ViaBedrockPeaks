@@ -462,6 +462,10 @@ public final class ClientPlayerPackets {
                 return;
             }
 
+            if (isMining) {
+                wrapper.user().get(BlockPlacementPredictionTracker.class).cancelBreakEnd();
+            }
+
             // TODO: Block breaking: Send correct inventory transactions
 
             switch (action) {
@@ -509,6 +513,9 @@ public final class ClientPlayerPackets {
                         clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.PredictDestroyBlock, position, direction.ordinal()));
                         // The host can still be progressing this break after Java predicts it.
                         // Aborting it in the same input frame can cancel the host's break.
+                        if (!predictedAir) {
+                            wrapper.user().get(BlockPlacementPredictionTracker.class).awaitBreakEnd(position, System.nanoTime());
+                        }
                     }
 
                     if (predictedAir) {

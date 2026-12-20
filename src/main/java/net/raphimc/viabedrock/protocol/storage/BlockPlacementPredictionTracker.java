@@ -49,6 +49,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     private final Deque<RecentBlockSound> breakSoundEvents = new ArrayDeque<>();
     private final Deque<RecentBlockSound> portalEyes = new ArrayDeque<>();
     private final Deque<RecentBlockSound> doorSounds = new ArrayDeque<>();
+    private BlockPosition finishingBreak;
+    private long finishingBreakTime;
     private int highestRequestedAcknowledgement;
     private int lastSentAcknowledgement;
 
@@ -240,6 +242,23 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         return positions;
     }
 
+    public void awaitBreakEnd(final BlockPosition position, final long now) {
+        this.finishingBreak = position;
+        this.finishingBreakTime = now;
+    }
+
+    public void cancelBreakEnd() {
+        this.finishingBreak = null;
+    }
+
+    public boolean consumeBreakEnd(final BlockPosition position, final long now) {
+        if (this.finishingBreak == null || !this.finishingBreak.equals(position)) {
+            return false;
+        }
+        this.finishingBreak = null;
+        return now - this.finishingBreakTime < this.timeoutNanos;
+    }
+
     public boolean isPendingBreaking(final BlockPosition position) {
         for (PendingPlacement pending : this.pendingPlacements) {
             if (!pending.resolved && pending.kind == PredictionKind.BREAKING && pending.matches(position)) {
@@ -302,6 +321,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     }
 
     public void clearPredictionsForDimensionChange() {
+        this.cancelBreakEnd();
         this.doorSounds.clear();
         this.recentPlacementSounds.clear();
         this.recentBreakSounds.clear();

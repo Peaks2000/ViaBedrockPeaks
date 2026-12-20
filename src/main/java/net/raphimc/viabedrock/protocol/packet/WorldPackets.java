@@ -19,6 +19,7 @@ package net.raphimc.viabedrock.protocol.packet;
 
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.Tag;
+import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.*;
 import com.viaversion.viaversion.api.minecraft.blockentity.BlockEntity;
 import com.viaversion.viaversion.api.minecraft.chunks.ChunkSection;
@@ -48,6 +49,7 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.Dimension;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PlayerActionType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ServerboundLoadingScreenPacketType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.SpawnPositionType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.SubChunkPacketPayload_SubChunkRequestResult;
@@ -76,6 +78,16 @@ public final class WorldPackets {
 
     private static final int SPONGE_REFRESH_RADIUS = 6;
 
+    // A host can keep mining the same position after PredictDestroyBlock.
+    // End that action only once the host confirms air, before a replacement
+    // can inherit the old break. A newer mining action invalidates the wait.
+    private static void finishConfirmedBreak(final UserConnection user, final BlockPosition position) {
+        if (user.get(BlockPlacementPredictionTracker.class).consumeBreakEnd(position, System.nanoTime())) {
+            final ClientPlayerEntity player = user.get(EntityTracker.class).getClientPlayer();
+            player.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.AbortDestroyBlock, position, 0));
+        }
+    }
+
     private static final PacketHandler UPDATE_BLOCK_HANDLER = wrapper -> {
         final ChunkTracker chunkTracker = wrapper.user().get(ChunkTracker.class);
         final BlockStateRewriter blockStateRewriter = wrapper.user().get(BlockStateRewriter.class);
@@ -102,6 +114,9 @@ public final class WorldPackets {
 
         wrapper.write(Types.VAR_INT, remappedBlock.keyInt()); // block state
 
+        if (layer == 0 && authoritativeAir) {
+            finishConfirmedBreak(wrapper.user(), position);
+        }
         final boolean predictionConfirmed = layer == 0
             && predictionTracker.resolveBlockUpdate(position, authoritativeAir);
 
@@ -481,6 +496,9 @@ public final class WorldPackets {
                         continue;
                     }
                     if (layer == 0) {
+                        if (authoritativeAir) {
+                            finishConfirmedBreak(wrapper.user(), entry.position());
+                        }
                         predictionConfirmed |= predictionTracker.resolveBlockUpdate(entry.position(), authoritativeAir);
                     }
                     if (suppressBreakingReassertion) {
