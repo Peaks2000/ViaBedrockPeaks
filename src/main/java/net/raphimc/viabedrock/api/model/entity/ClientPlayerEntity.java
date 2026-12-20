@@ -75,6 +75,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private boolean initiallySpawned;
     private boolean deadOnJoin;
     private boolean awaitingRespawn;
+    private EndCredits endCredits = EndCredits.IDLE;
     private DimensionChangeInfo dimensionChangeInfo;
     private long javaDimensionRespawnTick = Long.MIN_VALUE;
     private boolean wasInsideUnloadedChunk;
@@ -621,14 +622,32 @@ public class ClientPlayerEntity extends PlayerEntity {
         this.deadOnJoin = (this.deadOnJoin || !this.initiallySpawned) && health <= 0F;
         if (health > 0F) {
             this.awaitingRespawn = false;
+        } else {
+            this.endCredits = EndCredits.IDLE;
         }
     }
 
+    public boolean startEndCredits(final long runtimeId) {
+        if (runtimeId != this.runtimeId() || this.endCredits != EndCredits.IDLE || this.isDead()) {
+            return false;
+        }
+        this.endCredits = EndCredits.SHOWING;
+        return true;
+    }
+
+    public boolean finishEndCredits() {
+        if (this.endCredits != EndCredits.SHOWING || this.isDead()) {
+            return false;
+        }
+        this.endCredits = EndCredits.AWAITING_TRANSFER;
+        return true;
+    }
+
     // Immediate respawn may trigger multiple Java commands from the same death.
-    // A live player's command (for instance after the credits) is unrelated.
+    // Ignore duplicate win-screen callbacks until the host moves us out of the End.
     public boolean beginRespawnRequest() {
         if (!this.isDead()) {
-            return true;
+            return this.endCredits == EndCredits.IDLE;
         }
         if (this.awaitingRespawn) {
             return false;
@@ -654,6 +673,9 @@ public class ClientPlayerEntity extends PlayerEntity {
     }
 
     public void setDimensionChangeInfo(final DimensionChangeInfo dimensionChangeInfo) {
+        if (dimensionChangeInfo != null) {
+            this.endCredits = EndCredits.IDLE;
+        }
         this.dimensionChangeInfo = dimensionChangeInfo;
     }
 
@@ -945,6 +967,8 @@ public class ClientPlayerEntity extends PlayerEntity {
 
         return false;
     }
+
+    private enum EndCredits { IDLE, SHOWING, AWAITING_TRANSFER }
 
     public record DimensionChangeInfo(Long loadingScreenId, boolean respawning) {
 
