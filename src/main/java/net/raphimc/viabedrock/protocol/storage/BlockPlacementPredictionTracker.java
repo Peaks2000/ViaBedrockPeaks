@@ -39,6 +39,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     public static final AttributeKey<Integer> UNCHANGED_USE_SEQUENCE = AttributeKey.valueOf("viafabricplus:unchanged_use_sequence");
     // Primitive data crosses the isolated client runtime without sharing translator classes.
     public static final AttributeKey<int[]> PLACED_STATE = AttributeKey.valueOf("viafabricplus:placed_state");
+    public static final AttributeKey<int[]> BUCKET_POUR = AttributeKey.valueOf("viafabricplus:bucket_pour");
     public static final long DEFAULT_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(2L);
     private static final int MAX_RECENT_BLOCK_SOUNDS = 64;
 
@@ -73,6 +74,10 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     public void track(final int sequence, final BlockPosition clickedPosition,
                       final BlockPosition expectedUpdatePosition, final long nowNanos) {
         this.trackPlacement(sequence, clickedPosition, expectedUpdatePosition, 0, nowNanos);
+    }
+
+    public void trackFluidChange(final int sequence, final BlockPosition position, final long nowNanos) {
+        this.track(sequence, position, position, 0, nowNanos, PredictionKind.FLUID);
     }
 
     public void trackPlacement(final int sequence, final BlockPosition clickedPosition,
@@ -134,7 +139,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.pendingPlacements.addLast(pending);
         if (kind == PredictionKind.PLACEMENT) {
             this.rememberSound(this.recentPlacementSounds, clickedPosition, expectedUpdatePosition, nowNanos);
-        } else {
+        } else if (kind == PredictionKind.BREAKING) {
             this.rememberInstantBreakSound(clickedPosition, nowNanos);
         }
         return pending;
@@ -450,12 +455,18 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         }
 
         private boolean accepts(final boolean authoritativeAir) {
-            return this.kind == PredictionKind.BREAKING ? authoritativeAir : !authoritativeAir;
+            return switch (this.kind) {
+                case BREAKING -> authoritativeAir;
+                case PLACEMENT -> !authoritativeAir;
+                // A source can disappear, refill or solidify on the same host tick.
+                case FLUID -> true;
+            };
         }
     }
 
     private enum PredictionKind {
         PLACEMENT,
+        FLUID,
         BREAKING
     }
 

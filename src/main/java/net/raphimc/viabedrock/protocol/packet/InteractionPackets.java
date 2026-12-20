@@ -41,8 +41,8 @@ import net.raphimc.viabedrock.protocol.data.enums.java.generated.GameMode;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.InteractionHand;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerActionAction;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
-import net.raphimc.viabedrock.protocol.model.BoatPlacement;
 import net.raphimc.viabedrock.protocol.model.EntityLink;
+import net.raphimc.viabedrock.protocol.model.FluidItemHit;
 import net.raphimc.viabedrock.protocol.model.Position3f;
 import net.raphimc.viabedrock.protocol.model.inventory.BedrockInventoryTransaction;
 import net.raphimc.viabedrock.protocol.model.inventory.InventoryActionData;
@@ -153,7 +153,7 @@ public final class InteractionPackets {
 
             if (entityTracker.getClientPlayer().isDead()) {
                 wrapper.cancel();
-                wrapper.user().getChannel().attr(BoatPlacement.HIT).set(null);
+                wrapper.user().getChannel().attr(FluidItemHit.HIT).set(null);
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
                 return;
             }
@@ -163,8 +163,12 @@ public final class InteractionPackets {
                 return;
             }
 
-            final BoatPlacement placement = BoatPlacement.forSequence(wrapper.user().getChannel().attr(BoatPlacement.HIT).getAndSet(null), sequence);
-            if (placement != null && wrapper.user().get(ItemRewriter.class).isBoatItem(inventoryContainer.getSelectedHotbarItem())) {
+            final FluidItemHit placement = FluidItemHit.forSequence(wrapper.user().getChannel().attr(FluidItemHit.HIT).getAndSet(null), sequence);
+            final ItemRewriter items = wrapper.user().get(ItemRewriter.class);
+            final BedrockItem held = inventoryContainer.getSelectedHotbarItem();
+            if (placement != null && (placement.pickup()
+                ? "minecraft:bucket".equals(items.getItems().inverse().get(held.identifier()))
+                : items.isBoatItem(held))) {
                 wrapper.cancel();
                 final BlockPosition position = placement.position();
                 final Direction direction = placement.direction();
@@ -176,11 +180,24 @@ public final class InteractionPackets {
                     && CustomBlockTags.WATER.equals(blockStates.tag(overlayState));
                 final int clickedState = overlayWater ? overlayState : baseState;
                 final boolean water = CustomBlockTags.WATER.equals(blockStates.tag(clickedState));
-                final BlockPosition result = water ? position : position.getRelative(direction.blockFace());
+                final BlockPosition result = placement.pickup() || water ? position : position.getRelative(direction.blockFace());
+                if (placement.pickup()) {
+                    // Keep Java's predicted pickup until the host confirms the source change or the normal rollback expires.
+                    wrapper.user().get(BlockPlacementPredictionTracker.class).trackFluidChange(sequence, position, System.nanoTime());
+                }
                 sendUseOn(wrapper, entityTracker.getClientPlayer(), inventoryContainer, position, result, direction,
-                    placement.click(), clickedState, true, inventoryContainer.getSelectedHotbarItem());
+                    placement.click(), clickedState, !placement.pickup(), held);
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
                 return;
+            }
+
+            // Java predicts a pour in USE_ITEM after clicking a supporting block in USE_ITEM_ON.
+            // Acknowledge the second sequence too, or predicted lava can hide the host's obsidian.
+            final int[] pour = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.BUCKET_POUR).getAndSet(null);
+            if (pour != null && pour.length == 4 && pour[0] == sequence) {
+                final BlockPosition target = new BlockPosition(pour[1], pour[2], pour[3]);
+                wrapper.user().get(BlockPlacementPredictionTracker.class).trackFluidChange(sequence, target, System.nanoTime());
+                PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
             }
 
             final BedrockInventoryTransaction inventoryTransaction = new BedrockInventoryTransaction(
@@ -234,7 +251,7 @@ public final class InteractionPackets {
 
             // A held placement can already be queued when a death arrives. Acknowledge
             // the Java sequence without starting a new Bedrock transaction while dead.
-            final Integer skipSequence = wrapper.user().getChannel().attr(BoatPlacement.SKIP_USE_ON).getAndSet(null);
+            final Integer skipSequence = wrapper.user().getChannel().attr(FluidItemHit.SKIP_USE_ON).getAndSet(null);
             if (clientPlayer.isDead() || hand != InteractionHand.MAIN_HAND || skipSequence != null && skipSequence == sequence) {
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
                 return;
