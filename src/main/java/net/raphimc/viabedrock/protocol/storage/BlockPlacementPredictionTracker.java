@@ -35,12 +35,16 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
 
     public static final AttributeKey<Boolean> HELD_MINING_SWING = AttributeKey.valueOf("viafabricplus:held_mining_swing");
     public static final AttributeKey<Integer> DEFERRED_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:deferred_break_sequence");
+    public static final AttributeKey<Integer> COMPLETED_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:completed_break_sequence");
     public static final AttributeKey<Integer> INSTANT_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:instant_break_sequence");
     public static final AttributeKey<Integer> UNCHANGED_USE_SEQUENCE = AttributeKey.valueOf("viafabricplus:unchanged_use_sequence");
     // Primitive data crosses the isolated client runtime without sharing translator classes.
     public static final AttributeKey<int[]> PLACED_STATE = AttributeKey.valueOf("viafabricplus:placed_state");
     public static final AttributeKey<int[]> BUCKET_POUR = AttributeKey.valueOf("viafabricplus:bucket_pour");
     public static final long DEFAULT_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(2L);
+    // A rejected local removal must not leave an open hole for the full
+    // placement timeout. Allow a round trip plus a host tick at 220 ms RTT.
+    private static final long COMPLETED_BREAK_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(300L);
     private static final int MAX_RECENT_BLOCK_SOUNDS = 64;
 
     private final long timeoutNanos;
@@ -180,6 +184,13 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
      */
     public void trackBreaking(final int sequence, final BlockPosition position, final long nowNanos) {
         this.track(sequence, position, position, 0, nowNanos, PredictionKind.BREAKING);
+    }
+
+    public void trackCompletedBreak(final int sequence, final BlockPosition position, final long nowNanos) {
+        final PendingPlacement pending = this.track(sequence, position, position, 0, nowNanos, PredictionKind.BREAKING);
+        if (pending != null) {
+            pending.completedBreak = true;
+        }
     }
 
     /** Only a client that removed the block locally needs an air prediction and rollback. */
@@ -400,7 +411,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             // Parents precede their children. On rejection, reconcile the whole
             // dependent chain on this tick before releasing Java's cumulative ACK.
             final boolean unsupported = pending.support != null && pending.support.rejected;
-            if (!pending.resolved && (unsupported || nowNanos - pending.startedAtNanos >= this.timeoutNanos)) {
+            final long timeout = pending.completedBreak ? Math.min(this.timeoutNanos, COMPLETED_BREAK_TIMEOUT_NANOS) : this.timeoutNanos;
+            if (!pending.resolved && (unsupported || nowNanos - pending.startedAtNanos >= timeout)) {
                 pending.rejected = true;
                 pending.resolved = true;
                 if (!unsupported) {
@@ -434,6 +446,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         private final PredictionKind kind;
         private int predictedBlockState;
         private PendingPlacement support;
+        private boolean completedBreak;
         private boolean rejected;
         private boolean resolved;
         private int hotbarSlot;

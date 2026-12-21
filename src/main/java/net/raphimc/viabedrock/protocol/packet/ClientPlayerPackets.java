@@ -526,9 +526,17 @@ public final class ClientPlayerPackets {
                     clientPlayer.cancelNextSwingPacket();
                     clientPlayer.setBlockBreakingInfo(null);
 
-                    final boolean predictedAir = wrapper.user().get(BlockPlacementPredictionTracker.class).trackPredictedBreak(
-                        sequence, position, wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.DEFERRED_BREAK_SEQUENCE).getAndSet(null)
-                    );
+                    final BlockPlacementPredictionTracker predictions = wrapper.user().get(BlockPlacementPredictionTracker.class);
+                    final Integer deferred = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.DEFERRED_BREAK_SEQUENCE).getAndSet(null);
+                    final Integer completed = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.COMPLETED_BREAK_SEQUENCE).getAndSet(null);
+                    final boolean localCompletion = completed != null && completed == sequence && sequence > 0;
+                    final boolean predictedAir;
+                    if (localCompletion) {
+                        predictions.trackCompletedBreak(sequence, position, System.nanoTime());
+                        predictedAir = true;
+                    } else {
+                        predictedAir = predictions.trackPredictedBreak(sequence, position, deferred);
+                    }
 
                     if (!gameSession.isBlockBreakingServerAuthoritative()) {
                         clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.StopDestroyBlock));
@@ -539,8 +547,8 @@ public final class ClientPlayerPackets {
                         clientPlayer.addAuthInputBlockAction(new ClientPlayerEntity.AuthInputBlockAction(PlayerActionType.PredictDestroyBlock, position, direction.ordinal()));
                         // The host can still be progressing this break after Java predicts it.
                         // Aborting it in the same input frame can cancel the host's break.
-                        if (!predictedAir) {
-                            wrapper.user().get(BlockPlacementPredictionTracker.class).awaitBreakEnd(position, System.nanoTime());
+                        if (!predictedAir || localCompletion) {
+                            predictions.awaitBreakEnd(position, System.nanoTime());
                         }
                     }
 
