@@ -55,17 +55,18 @@ public class ChestContainer extends Container {
         return this.awaitingContents() && --this.pendingContentTicks == 0;
     }
 
-    // Four- and five-row server menus cannot be physical Bedrock chests, barrels or shulker boxes.
-    // Only classify it at open, never after an actual chest has been removed.
-    public ChestContainer resolveContentSize(final int slots) {
+    public ChestContainer resolveContentSize(final int slots, final boolean airAtPosition) {
         if (!this.awaitingContents()) {
             return this;
         }
         this.pendingContentTicks = 0;
-        return switch (slots) {
-            case 36, 45 -> new ChestContainer(this.user, this.containerId, this.title, null, slots, null);
-            default -> this;
-        };
+        // The open had no recognized backing container. The contents can confirm a
+        // server menu: four and five rows are always virtual, and servers may also
+        // open ordinary chest sizes at air. A recognized physical chest never waits here.
+        if (slots == 36 || slots == 45 || airAtPosition && (slots == 27 || slots == 54)) {
+            return new ChestContainer(this.user, this.containerId, this.title, null, slots, null);
+        }
+        return this;
     }
 
     @Override

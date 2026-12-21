@@ -16,21 +16,29 @@ public final class ServerMenuTest {
         for (final String tag : new String[]{CustomBlockTags.CHEST, CustomBlockTags.TRAPPED_CHEST, CustomBlockTags.ENDER_CHEST,
             CustomBlockTags.BARREL, CustomBlockTags.SHULKER_BOX}) {
             final ChestContainer chest = create(tag, 27);
-            if (chest.awaitingContents() || chest.resolveContentSize(36) != chest
-                || chest.resolveContentSize(45) != chest || chest.position() == null) {
+            if (chest.awaitingContents() || chest.resolveContentSize(36, false) != chest
+                || chest.resolveContentSize(27, true) != chest || chest.resolveContentSize(54, true) != chest || chest.position() == null) {
                 throw new AssertionError("Physical container changed: " + tag);
             }
         }
         final ChestContainer paired = create(CustomBlockTags.CHEST, 54);
-        if (paired.awaitingContents() || paired.resolveContentSize(36) != paired
-            || paired.resolveContentSize(45) != paired || paired.size() != 54) {
+        if (paired.awaitingContents() || paired.resolveContentSize(36, false) != paired
+            || paired.resolveContentSize(54, true) != paired || paired.size() != 54) {
             throw new AssertionError("Paired chest changed");
         }
-        checkServerMenu(36);
-        checkServerMenu(45);
-        for (final int size : new int[]{0, 27, 35, 37, 44, 46, 54, Integer.MAX_VALUE}) {
+        checkServerMenu(36, false);
+        checkServerMenu(45, false);
+        checkServerMenu(27, true);
+        checkServerMenu(54, true);
+        for (final int size : new int[]{27, 54}) {
+            final ChestContainer solid = create(null, 27);
+            if (solid.resolveContentSize(size, false) != solid || solid.position() == null) {
+                throw new AssertionError("Chest-sized menu lost its backing position over a solid block");
+            }
+        }
+        for (final int size : new int[]{0, 26, 28, 35, 37, 44, 46, 53, 55, Integer.MAX_VALUE}) {
             final ChestContainer other = create(null, 27);
-            if (other.resolveContentSize(size) != other || other.awaitingContents() || other.position() == null) {
+            if (other.resolveContentSize(size, true) != other || other.awaitingContents() || other.position() == null) {
                 throw new AssertionError("Unexpected virtual menu for " + size);
             }
         }
@@ -40,18 +48,21 @@ public final class ServerMenuTest {
                 throw new AssertionError("Unexpected timeout at " + tick);
             }
         }
-        if (timeout.resolveContentSize(36) != timeout || timeout.resolveContentSize(45) != timeout) {
+        if (timeout.resolveContentSize(36, false) != timeout || timeout.resolveContentSize(27, true) != timeout) {
             throw new AssertionError("Late contents reopened the menu");
         }
     }
 
-    private static void checkServerMenu(final int slots) {
+    private static void checkServerMenu(final int slots, final boolean airAtPosition) {
         final InventoryTracker tracker = new InventoryTracker(null);
         final ChestContainer pending = create(null, 27);
         tracker.setCurrentContainer(pending);
-        final ChestContainer menu = tracker.resolveChestContents(pending, slots);
+        if (tracker.getContainerClientbound((byte) 6, null, BedrockItem.empty()) != null || !pending.awaitingContents()) {
+            throw new AssertionError("Unrelated contents changed the pending menu");
+        }
+        final ChestContainer menu = tracker.resolveChestContents(pending, slots, airAtPosition);
         if (menu.size() != slots || menu.position() != null || menu.awaitingContents() || menu.containerId() != 5
-            || menu.resolveContentSize(27) != menu || pending.awaitingContents()) {
+            || menu.resolveContentSize(27, true) != menu || pending.awaitingContents()) {
             throw new AssertionError("Wrong virtual menu for " + slots + " slots");
         }
 

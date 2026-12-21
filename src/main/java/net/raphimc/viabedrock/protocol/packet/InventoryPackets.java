@@ -320,6 +320,10 @@ public final class InventoryPackets {
         protocol.registerClientbound(ClientboundBedrockPackets.INVENTORY_CONTENT, ClientboundPackets26_4.CONTAINER_SET_CONTENT, wrapper -> {
             final ItemRewriter itemRewriter = wrapper.user().get(ItemRewriter.class);
             final int containerId = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT); // container id
+            if (containerId < 0 || containerId > 255) {
+                wrapper.cancel();
+                return;
+            }
             final BedrockItem[] items = wrapper.read(itemRewriter.newItemArrayType()); // items
             final FullContainerName containerName = wrapper.read(BedrockTypes.FULL_CONTAINER_NAME); // container name
             final BedrockItem storageItem = wrapper.read(itemRewriter.newItemType()); // storage item
@@ -327,7 +331,9 @@ public final class InventoryPackets {
             final InventoryTracker inventoryTracker = wrapper.user().get(InventoryTracker.class);
             Container container = inventoryTracker.getContainerClientbound((byte) containerId, containerName, storageItem);
             if (container instanceof ChestContainer chest && chest.awaitingContents()) {
-                container = inventoryTracker.resolveChestContents(chest, items.length);
+                final ChunkTracker chunks = wrapper.user().get(ChunkTracker.class);
+                final boolean airAtPosition = chunks.getBlockState(chest.position()) == chunks.bedrockAirId();
+                container = inventoryTracker.resolveChestContents(chest, items.length, airAtPosition);
                 final PacketWrapper open = PacketWrapper.create(ClientboundPackets26_4.OPEN_SCREEN, wrapper.user());
                 open.write(Types.VAR_INT, (int) container.javaContainerId());
                 open.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaMenu("minecraft:generic_9x" + container.size() / 9));

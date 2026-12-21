@@ -431,11 +431,11 @@ public class InventoryTracker extends StoredObject {
         this.currentContainer = container;
     }
 
-    public ChestContainer resolveChestContents(final ChestContainer chest, final int slots) {
+    public ChestContainer resolveChestContents(final ChestContainer chest, final int slots, final boolean airAtPosition) {
         if (this.currentContainer != chest || !chest.awaitingContents()) {
             throw new IllegalStateException("No matching pending chest");
         }
-        final ChestContainer resolved = chest.resolveContentSize(slots);
+        final ChestContainer resolved = chest.resolveContentSize(slots, airAtPosition);
         this.currentContainer = resolved;
         return resolved;
     }
