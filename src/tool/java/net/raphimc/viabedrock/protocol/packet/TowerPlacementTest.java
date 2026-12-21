@@ -42,6 +42,17 @@ public final class TowerPlacementTest {
         check(tracker.requestAcknowledgement(4) == -1);
         check(tracker.resolveBlockUpdate(new BlockPosition(-2, 248, 8), true));
         check(tracker.pollAcknowledgement() == 4);
+
+        // A new Java level reuses sequence 1, even with an old floor in flight.
+        tracker.trackPlacement(5, floor, target, 712, 30);
+        check(tracker.requestAcknowledgement(6) == -1);
+        tracker.clearPredictionsForDimensionChange();
+        check(tracker.pollAcknowledgement() == -1);
+        check(!tracker.consumeLocalPlacementSound(target, 31));
+        tracker.trackPlacement(1, floor, target, 712, 32);
+        check(tracker.requestAcknowledgement(1) == -1);
+        check(tracker.resolveBlockUpdate(target, false));
+        check(tracker.pollAcknowledgement() == 1);
     }
 
     private static boolean occupied(final BlockPosition target, final float x, final float height, final float z, final float pitch) {

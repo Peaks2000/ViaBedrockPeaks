@@ -359,11 +359,11 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.recentBreakSounds.clear();
         this.breakSoundEvents.clear();
         this.portalEyes.clear();
-        for (PendingPlacement pending : this.pendingPlacements) {
-            pending.support = null;
-            pending.predictedBlockState = 0;
-            pending.sourceStack = null;
-        }
+        // Java creates a fresh prediction handler for the new level. Old ACKs
+        // would discard its first actions and stale rollbacks would hit new terrain.
+        this.pendingPlacements.clear();
+        this.highestRequestedAcknowledgement = 0;
+        this.lastSentAcknowledgement = 0;
     }
 
     private boolean consumeSound(final Deque<RecentBlockSound> sounds,
