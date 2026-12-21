@@ -3,6 +3,7 @@ package net.raphimc.viabedrock.protocol.packet;
 
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import net.raphimc.viabedrock.api.model.container.ChestContainer;
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
 import net.raphimc.viabedrock.protocol.data.generated.bedrock.CustomBlockTags;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
@@ -13,6 +14,7 @@ public final class ServerMenuTest {
     }
 
     public static void main(final String[] args) {
+        chestMinecart();
         for (final String tag : new String[]{CustomBlockTags.CHEST, CustomBlockTags.TRAPPED_CHEST, CustomBlockTags.ENDER_CHEST,
             CustomBlockTags.BARREL, CustomBlockTags.SHULKER_BOX}) {
             final ChestContainer chest = create(tag, 27);
@@ -80,6 +82,27 @@ public final class ServerMenuTest {
         if (tracker.getContainerServerbound((byte) 5) != menu || menu.stackRequestSlot(last) != last
             || tracker.getContainerFromName(menu.getFullContainerName(last), last) != menu) {
             throw new AssertionError("Menu no longer routes last-row clicks");
+        }
+    }
+
+    private static void chestMinecart() {
+        final InventoryTracker tracker = new InventoryTracker(null);
+        final ChestContainer cart = ChestContainer.minecart(null, (byte) 7, null);
+        tracker.setCurrentContainer(cart);
+        if (cart.type() != ContainerType.MINECART_CHEST || cart.size() != 27 || cart.position() != null || cart.awaitingContents()) {
+            throw new AssertionError("Chest minecart needs an immediate three-row entity menu");
+        }
+        final BedrockItem[] contents = BedrockItem.emptyArray(27);
+        contents[26] = new BedrockItem(1);
+        if (!cart.setItems(contents) || cart.getItem(26).identifier() != 1) {
+            throw new AssertionError("Lost last slot of chest minecart");
+        }
+        for (int tick = 0; tick < 25; tick++) {
+            tracker.tick();
+        }
+        if (tracker.getContainerServerbound((byte) 7) != cart || cart.stackRequestSlot(26) != 26
+            || tracker.getContainerFromName(cart.getFullContainerName(26), 26) != cart) {
+            throw new AssertionError("Lost chest minecart routing while moving");
         }
     }
 

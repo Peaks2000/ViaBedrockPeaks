@@ -153,9 +153,10 @@ public final class InventoryPackets {
                 wrapper.cancel();
                 return;
             }
-            final BedrockBlockEntity blockEntity = chunkTracker.getBlockEntity(position);
-            final String blockTag = blockStateRewriter.tag(chunkTracker.getBlockState(position));
-            TextComponent title = new TranslationComponent("container." + (type == ContainerType.CONTAINER && blockTag == null ? "chest" : blockTag));
+            final boolean chestCart = type == ContainerType.MINECART_CHEST;
+            final BedrockBlockEntity blockEntity = chestCart ? null : chunkTracker.getBlockEntity(position);
+            final String blockTag = chestCart ? null : blockStateRewriter.tag(chunkTracker.getBlockState(position));
+            TextComponent title = new TranslationComponent("container." + (chestCart || type == ContainerType.CONTAINER && blockTag == null ? "chest" : blockTag));
             if (blockEntity != null && blockEntity.tag().get("CustomName") instanceof StringTag customNameTag) {
                 title = TextUtil.stringToTextComponent(wrapper.user().get(ResourcePackStorage.class).getTexts().translate(customNameTag.getValue()));
             }
@@ -169,6 +170,7 @@ public final class InventoryPackets {
                     wrapper.cancel();
                     return;
                 }
+                case MINECART_CHEST -> container = ChestContainer.minecart(wrapper.user(), containerId, title);
                 case CONTAINER -> container = new ChestContainer(wrapper.user(), containerId, title, position,
                     blockContainerSize(blockTag, blockEntity), blockTag);
                 case WORKBENCH -> container = new CraftingTableContainer(wrapper.user(), containerId, new TranslationComponent("container.crafting"));

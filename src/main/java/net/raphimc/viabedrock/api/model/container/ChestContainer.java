@@ -30,6 +30,16 @@ public class ChestContainer extends Container {
     private final ContainerEnumName containerName;
     private int pendingContentTicks;
 
+    public static ChestContainer minecart(final UserConnection user, final byte containerId, final TextComponent title) {
+        return new ChestContainer(user, containerId, title);
+    }
+
+    private ChestContainer(final UserConnection user, final byte containerId, final TextComponent title) {
+        // The cart can move. Its open packet has no stationary block to validate.
+        super(user, containerId, ContainerType.MINECART_CHEST, title, null, 27);
+        this.containerName = ContainerEnumName.LevelEntityContainer;
+    }
+
     public ChestContainer(final UserConnection user, final byte containerId, final TextComponent title,
                           final BlockPosition position, final int size, final String blockTag) {
         super(user, containerId, ContainerType.CONTAINER, title, position, size,
