@@ -24,6 +24,7 @@ import com.viaversion.viaversion.api.type.Types;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ServerboundPackets26_3;
 import net.raphimc.viabedrock.ViaBedrock;
+import net.raphimc.viabedrock.api.model.BlockState;
 import net.raphimc.viabedrock.api.model.container.player.InventoryContainer;
 import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
 import net.raphimc.viabedrock.api.model.entity.Entity;
@@ -280,6 +281,20 @@ public final class InteractionPackets {
                 final int placedState = hint != null && javaState <= ProtocolConstants.JAVA_AIR_ID ? 0
                     : wrapper.user().get(ItemRewriter.class).placementBlockState(heldItem, direction, javaState);
                 if (placedState != 0 && clientPlayer.javaGameMode() == GameMode.SURVIVAL) {
+                    // Java still sends USE_ITEM_ON when its own feet blocked placement.
+                    // A delayed Bedrock rejection can then undo the next valid floor.
+                    // Leave explicit client hints and any potentially usable block alone.
+                    if (hint == null && unchanged == null && buildSequence == null && !insideBlock
+                        && direction == Direction.UP && !clientPlayer.isRiding() && !clientPlayer.isGliding()
+                        && !clientPlayer.hasContinuousVerticalMovement()
+                        && occupiesTowerTarget(target, clientPlayer.position(), clientPlayer.eyeOffset(), clientPlayer.rotation().x())
+                        && chunkTracker.getBlockState(target) == chunkTracker.bedrockAirId()) {
+                        final BlockStateRewriter states = wrapper.user().get(BlockStateRewriter.class);
+                        if (plainTowerBlock(states.blockState(clickedState)) && plainTowerBlock(states.blockState(placedState))) {
+                            PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
+                            return;
+                        }
+                    }
                     transactionItem = predictions.trackBridgePlacement(sequence, position, target, placedState, now,
                         inventory.getSelectedHotbarSlot(), heldItem);
                 } else {
@@ -320,6 +335,24 @@ public final class InteractionPackets {
             PlayerActionPacketFactory.writeJavaSetPassengers(wrapper, vehicle);
         });
 
+    }
+
+    static boolean occupiesTowerTarget(final BlockPosition target, final Position3f eyes, final float eyeOffset, final float pitch) {
+        final float height = eyes.y() - eyeOffset - target.y();
+        // Keep the clearance boundary conservative despite Bedrock float rounding.
+        return pitch >= 89F && height >= -0.0001F && height < 0.9999F
+            && Math.floor(eyes.x()) == target.x() && Math.floor(eyes.z()) == target.z();
+    }
+
+    static boolean plainTowerBlock(final BlockState state) {
+        if (state == null || !"minecraft".equals(state.namespace())) {
+            return false;
+        }
+        return switch (state.identifier()) {
+            case "stone", "cobblestone", "dirt", "netherrack", "deepslate", "cobbled_deepslate",
+                 "andesite", "diorite", "granite", "blackstone", "end_stone", "tuff", "gravel", "sand" -> true;
+            default -> false;
+        };
     }
 
     private static void sendUseOn(final PacketWrapper wrapper, final ClientPlayerEntity clientPlayer,

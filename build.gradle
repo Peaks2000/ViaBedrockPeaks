@@ -164,3 +164,6 @@ registerToolTask("testServerMenus", "net.raphimc.viabedrock.protocol.packet.Serv
 
 registerToolTask("testVariants", "net.raphimc.viabedrock.protocol.rewriter.VariantTest",
     "Checks item components, creative matching, entity variants and particle translation")
+
+registerToolTask("testTowerPlacement", "net.raphimc.viabedrock.protocol.packet.TowerPlacementTest",
+    "Checks vertical placement clearance and ordered acknowledgements")
