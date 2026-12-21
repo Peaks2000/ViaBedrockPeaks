@@ -69,8 +69,12 @@ public final class LocatorBarStorage extends StoredObject {
         }
     }
 
+    boolean isEmpty() {
+        return this.markers.isEmpty();
+    }
+
     void tick(final EntityTracker entities) {
-        if (this.markers.isEmpty()) {
+        if (this.isEmpty()) {
             return;
         }
         this.markers.forEach((handle, marker) -> {
@@ -123,8 +127,16 @@ public final class LocatorBarStorage extends StoredObject {
         });
     }
 
-    public void clear() {
+    void hideAll() {
         this.markers.forEach((handle, marker) -> marker.hide(handle, this.user()));
+    }
+
+    public void refreshAll(final EntityTracker entities) {
+        this.markers.forEach((handle, marker) -> this.refresh(handle, marker, entities));
+    }
+
+    public void clear() {
+        this.hideAll();
         this.markers.clear();
     }
 

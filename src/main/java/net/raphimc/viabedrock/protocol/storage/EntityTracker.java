@@ -65,8 +65,12 @@ public class EntityTracker extends StoredObject {
     }
 
     public EntityTracker(final UserConnection user) {
+        this(user, new LocatorBarStorage(user));
+    }
+
+    private EntityTracker(final UserConnection user, final LocatorBarStorage locatorBar) {
         super(user);
-        this.locatorBar = new LocatorBarStorage(user);
+        this.locatorBar = locatorBar;
     }
 
     public Entity addEntity(final long uniqueId, final long runtimeId, final String type, final EntityTypes26_4 javaType) {
@@ -222,8 +226,15 @@ public class EntityTracker extends StoredObject {
         }
     }
 
+    public EntityTracker forNextDimension() {
+        this.prepareForRespawn();
+        return new EntityTracker(this.user(), this.locatorBar);
+    }
+
     public void prepareForRespawn() {
-        this.locatorBar.clear();
+        // Bedrock keeps waypoint handles across dimensions, but Java must stop
+        // tracking the old dimension before its respawn packet arrives.
+        this.locatorBar.hideAll();
         for (Entity entity : this.entities.values()) {
             entity.remove();
         }

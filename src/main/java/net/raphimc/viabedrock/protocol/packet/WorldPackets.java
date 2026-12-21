@@ -194,8 +194,7 @@ public final class WorldPackets {
             wrapper.user().put(new ChunkTracker(wrapper.user(), dimension));
             final EntityTracker oldEntityTracker = wrapper.user().get(EntityTracker.class);
             final ClientPlayerEntity clientPlayer = oldEntityTracker.getClientPlayer();
-            oldEntityTracker.prepareForRespawn();
-            final EntityTracker newEntityTracker = new EntityTracker(wrapper.user());
+            final EntityTracker newEntityTracker = oldEntityTracker.forNextDimension();
             newEntityTracker.addEntity(clientPlayer);
             wrapper.user().put(newEntityTracker);
 
@@ -225,6 +224,9 @@ public final class WorldPackets {
                 // Restore only model customization, never the old zero health.
                 clientPlayer.sendInitialEntityData();
             }
+            // Re-evaluate even stationary markers. Bedrock may only send a visibility
+            // delta for an existing handle, or no update at all on return.
+            newEntityTracker.locatorBar().refreshAll(newEntityTracker);
             clientPlayer.markJavaDimensionRespawnSent();
             wrapper.cancel();
             clientPlayer.sendPlayerPositionPacketToClient(Relative.NONE);
