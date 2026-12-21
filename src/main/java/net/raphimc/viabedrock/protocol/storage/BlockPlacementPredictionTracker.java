@@ -37,6 +37,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
     public static final AttributeKey<Integer> DEFERRED_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:deferred_break_sequence");
     public static final AttributeKey<Integer> COMPLETED_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:completed_break_sequence");
     public static final AttributeKey<Integer> INSTANT_BREAK_SEQUENCE = AttributeKey.valueOf("viafabricplus:instant_break_sequence");
+    public static final AttributeKey<Integer> BUILD_SWING_SEQUENCE = AttributeKey.valueOf("viafabricplus:build_swing_sequence");
     public static final AttributeKey<Integer> UNCHANGED_USE_SEQUENCE = AttributeKey.valueOf("viafabricplus:unchanged_use_sequence");
     // Primitive data crosses the isolated client runtime without sharing translator classes.
     public static final AttributeKey<int[]> PLACED_STATE = AttributeKey.valueOf("viafabricplus:placed_state");

@@ -251,6 +251,7 @@ public final class InteractionPackets {
 
             // A held placement can already be queued when a death arrives. Acknowledge
             // the Java sequence without starting a new Bedrock transaction while dead.
+            final Integer buildSequence = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.BUILD_SWING_SEQUENCE).getAndSet(null);
             final Integer skipSequence = wrapper.user().getChannel().attr(FluidItemHit.SKIP_USE_ON).getAndSet(null);
             if (clientPlayer.isDead() || hand != InteractionHand.MAIN_HAND || skipSequence != null && skipSequence == sequence) {
                 PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
@@ -288,6 +289,10 @@ public final class InteractionPackets {
             PacketFactory.sendJavaBlockChangedAck(wrapper.user(), sequence);
 
             sendUseOn(wrapper, clientPlayer, inventory, position, target, direction, clickPosition, clickedState, false, transactionItem);
+            // Java plays its placement swing locally without sending a PUNCH.
+            if (buildSequence != null && buildSequence == sequence) {
+                clientPlayer.sendSwingPacketToServer(ActorSwingSource.Build);
+            }
         });
         protocol.registerClientbound(ClientboundBedrockPackets.SET_ENTITY_LINK, ClientboundPackets26_4.SET_PASSENGERS, wrapper -> {
             final EntityTracker entityTracker = wrapper.user().get(EntityTracker.class);
