@@ -265,14 +265,15 @@ public final class InteractionPackets {
             // Only the integrated client can prove that this use changed no blocks.
             // A proxy or a missing/stale hint must retain the usual prediction barrier.
             final Integer unchanged = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.UNCHANGED_USE_SEQUENCE).getAndSet(null);
-            final BlockPosition target = insideBlock ? position : position.getRelative(face);
+            final int[] hint = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.PLACED_STATE).getAndSet(null);
+            final BlockPosition target = BlockPlacementPredictionTracker.placementTarget(hint, sequence, position,
+                insideBlock ? position : position.getRelative(face));
             BedrockItem transactionItem = heldItem;
             if (unchanged == null || unchanged != sequence) {
                 final int doorOffset = wrapper.user().get(BlockStateRewriter.class).doorNeighborOffset(clickedState);
                 if (doorOffset != 0) {
                     predictions.rememberDoor(position, doorOffset, now);
                 }
-                final int[] hint = wrapper.user().getChannel().attr(BlockPlacementPredictionTracker.PLACED_STATE).getAndSet(null);
                 final int javaState = BlockPlacementPredictionTracker.placedJavaState(hint, sequence, target);
                 // A changed block elsewhere (e.g. an interaction) is not a new support at the target.
                 final int placedState = hint != null && javaState <= ProtocolConstants.JAVA_AIR_ID ? 0

@@ -71,6 +71,13 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             && hint[1] == target.x() && hint[2] == target.y() && hint[3] == target.z() ? hint[4] : -1;
     }
 
+    public static BlockPosition placementTarget(final int[] hint, final int sequence, final BlockPosition clicked,
+                                                final BlockPosition adjacent) {
+        // Replaceable blocks and merged slabs change the clicked cell itself.
+        // Never move the prediction barrier to an unrelated neighbor.
+        return placedJavaState(hint, sequence, clicked) > 0 ? clicked : adjacent;
+    }
+
     public void track(final int sequence, final BlockPosition clickedPosition,
                       final BlockPosition expectedUpdatePosition, final long nowNanos) {
         this.trackPlacement(sequence, clickedPosition, expectedUpdatePosition, 0, nowNanos);
@@ -100,8 +107,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             if (!previous.matches(clicked)) {
                 continue;
             }
-            if (!previous.resolved && previous.hotbarSlot == slot
-                && previous.predictedBlockState != 0 && now - previous.startedAtNanos < this.timeoutNanos
+            if (previous.hotbarSlot == slot && previous.canSupport(now, this.timeoutNanos)
                 && previous.remaining > 0 && previous.remaining < amount && previous.matchesBridgeStack(held)) {
                 amount = previous.remaining;
             }
@@ -128,14 +134,21 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         if (sequence <= this.lastSentAcknowledgement) {
             return null;
         }
+        PendingPlacement support = null;
         for (PendingPlacement pending : this.pendingPlacements) {
             if (pending.sequence == sequence) {
                 return null;
+            }
+            if (predictedBlockState != 0 && !clickedPosition.equals(expectedUpdatePosition) && pending.matches(clickedPosition)) {
+                support = pending;
             }
         }
         final PendingPlacement pending = new PendingPlacement(
             sequence, clickedPosition, expectedUpdatePosition, predictedBlockState, nowNanos, kind
         );
+        if (support != null && support.canSupport(nowNanos, this.timeoutNanos)) {
+            pending.support = support;
+        }
         this.pendingPlacements.addLast(pending);
         if (kind == PredictionKind.PLACEMENT) {
             this.rememberSound(this.recentPlacementSounds, clickedPosition, expectedUpdatePosition, nowNanos);
@@ -187,8 +200,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             final Iterator<PendingPlacement> iterator = this.pendingPlacements.descendingIterator();
             while (iterator.hasNext()) {
                 final PendingPlacement pending = iterator.next();
-                if (!pending.resolved && pending.matches(position) && nowNanos - pending.startedAtNanos < this.timeoutNanos) {
-                    return pending.predictedBlockState != 0 ? pending.predictedBlockState : authoritativeState;
+                if (pending.matches(position)) {
+                    return pending.canSupport(nowNanos, this.timeoutNanos) ? pending.predictedBlockState : authoritativeState;
                 }
             }
         }
@@ -208,6 +221,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             for (PendingPlacement pending : this.pendingPlacements) {
                 if (!pending.resolved && pending.predictedBlockState != 0 && pending.matches(position)
                     && pending.kind == PredictionKind.PLACEMENT) {
+                    pending.rejected = true;
                     pending.resolved = true;
                     return true;
                 }
@@ -225,6 +239,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         boolean matched = false;
         for (PendingPlacement pending : this.pendingPlacements) {
             if (!pending.resolved && pending.matches(position) && pending.accepts(authoritativeAir)) {
+                pending.support = null;
                 pending.resolved = true;
                 matched = true;
             }
@@ -333,6 +348,7 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.breakSoundEvents.clear();
         this.portalEyes.clear();
         for (PendingPlacement pending : this.pendingPlacements) {
+            pending.support = null;
             pending.predictedBlockState = 0;
             pending.sourceStack = null;
         }
@@ -381,9 +397,15 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         this.pruneRecentSounds(this.portalEyes, nowNanos);
         final Set<BlockPosition> resyncPositions = new LinkedHashSet<>();
         for (PendingPlacement pending : this.pendingPlacements) {
-            if (!pending.resolved && nowNanos - pending.startedAtNanos >= this.timeoutNanos) {
+            // Parents precede their children. On rejection, reconcile the whole
+            // dependent chain on this tick before releasing Java's cumulative ACK.
+            final boolean unsupported = pending.support != null && pending.support.rejected;
+            if (!pending.resolved && (unsupported || nowNanos - pending.startedAtNanos >= this.timeoutNanos)) {
+                pending.rejected = true;
                 pending.resolved = true;
-                resyncPositions.add(pending.clickedPosition);
+                if (!unsupported) {
+                    resyncPositions.add(pending.clickedPosition);
+                }
                 resyncPositions.add(pending.expectedUpdatePosition);
             }
         }
@@ -411,6 +433,8 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
         private final long startedAtNanos;
         private final PredictionKind kind;
         private int predictedBlockState;
+        private PendingPlacement support;
+        private boolean rejected;
         private boolean resolved;
         private int hotbarSlot;
         private BedrockItem sourceStack;
@@ -425,6 +449,18 @@ public final class BlockPlacementPredictionTracker implements StorableObject {
             this.predictedBlockState = predictedBlockState;
             this.startedAtNanos = startedAtNanos;
             this.kind = kind;
+        }
+
+        private boolean canSupport(final long now, final long timeout) {
+            if (this.resolved || this.predictedBlockState == 0) {
+                return false;
+            }
+            for (PendingPlacement block = this; block != null; block = block.support) {
+                if (block.rejected || !block.resolved && now - block.startedAtNanos >= timeout) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private boolean matchesBridgeStack(final BedrockItem held) {
