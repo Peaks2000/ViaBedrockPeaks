@@ -22,6 +22,7 @@ import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.minecraft.BlockPosition;
 import com.viaversion.viaversion.api.minecraft.blockentity.BlockEntity;
 import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.item.StructuredItem;
 import com.viaversion.viaversion.api.minecraft.Vector3d;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
 import com.viaversion.viaversion.api.type.Types;
@@ -33,6 +34,7 @@ import net.raphimc.viabedrock.api.model.entity.Entity;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.BedrockMappingData;
+import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.data.enums.Dimension;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InteractPacketPayload_Action;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ContainerType;
@@ -40,6 +42,7 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ServerboundL
 import net.raphimc.viabedrock.protocol.data.enums.java.EntityEvent;
 import net.raphimc.viabedrock.protocol.data.enums.java.GameEventType;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.CustomChatCompletionsAction;
+import net.raphimc.viabedrock.protocol.data.enums.java.generated.EquipmentSlot;
 import net.raphimc.viabedrock.protocol.data.enums.java.generated.GameMode;
 import net.raphimc.viabedrock.protocol.model.Position3f;
 import net.raphimc.viabedrock.protocol.storage.BlockPlacementPredictionTracker;
@@ -50,6 +53,14 @@ import net.raphimc.viabedrock.protocol.storage.InventoryTracker;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 public final class PacketFactory {
+
+    public static void writeJavaStriderSaddle(final PacketWrapper packet, final int entityId, final boolean saddled) {
+        packet.write(Types.VAR_INT, entityId);
+        packet.write(Types.BYTE, (byte) EquipmentSlot.SADDLE.ordinal());
+        packet.write(VersionedTypes.V26_4.item, saddled
+            ? new StructuredItem(BedrockProtocol.MAPPINGS.getJavaItems().get("minecraft:saddle"), 1, ProtocolConstants.createStructuredDataContainer())
+            : StructuredItem.empty());
+    }
 
     public static void writeJavaEntityPosition(final PacketWrapper packet, final int entityId, final double x,
                                                final double y, final double z, final float yaw, final float pitch,

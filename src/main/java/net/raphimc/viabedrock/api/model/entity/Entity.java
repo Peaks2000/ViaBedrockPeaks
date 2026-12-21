@@ -26,6 +26,7 @@ import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.util.MathUtil;
+import net.raphimc.viabedrock.api.util.PacketFactory;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
@@ -142,6 +143,7 @@ public class Entity {
 
     public final void updateEntityData(final EntityData[] entityData, final List<EntityData> javaEntityData) {
         final boolean wasBaby = this.hasEntityFlag(ActorFlags.BABY);
+        final boolean wasSaddled = this.javaType == EntityTypes26_4.STRIDER && this.hasEntityFlag(ActorFlags.SADDLED);
         boolean scaleChanged = false;
         ActorDataIds flagsToTranslate = null;
         for (EntityData data : entityData) {
@@ -177,6 +179,13 @@ public class Entity {
         }
         if (flagsToTranslate != null) {
             this.translateEntityData(flagsToTranslate, this.entityData.get(flagsToTranslate), javaEntityData);
+            // Bedrock includes the strider's saddle in its flags, including on spawn.
+            // Java renders it from equipment. Only mirror confirmed changes.
+            if (this.javaType == EntityTypes26_4.STRIDER && wasSaddled != this.hasEntityFlag(ActorFlags.SADDLED)) {
+                final PacketWrapper equipment = PacketWrapper.create(ClientboundPackets26_4.SET_EQUIPMENT, this.user);
+                PacketFactory.writeJavaStriderSaddle(equipment, this.javaId, !wasSaddled);
+                equipment.send(BedrockProtocol.class);
+            }
         }
         if (scaleChanged || (wasBaby != this.hasEntityFlag(ActorFlags.BABY) && EntityMetadataRewriter.usesJavaBabyFlag(this.javaType))) {
             final EntityData scale = this.entityData.get(ActorDataIds.RESERVED_038);

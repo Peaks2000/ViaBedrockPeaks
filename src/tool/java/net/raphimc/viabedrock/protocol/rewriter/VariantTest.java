@@ -22,8 +22,13 @@ import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.entities.EntityTypes26_4;
 import com.viaversion.viaversion.api.minecraft.entitydata.EntityData;
+import com.viaversion.viaversion.api.type.Types;
+import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
 import com.viaversion.viaversion.connection.UserConnectionImpl;
+import com.viaversion.viaversion.protocol.packet.PacketWrapperImpl;
+import com.viaversion.viaversion.protocols.v26_3to26_4.packet.ClientboundPackets26_4;
 import net.raphimc.viabedrock.api.model.entity.Entity;
+import net.raphimc.viabedrock.api.util.PacketFactory;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ParticleType;
@@ -47,6 +52,15 @@ public final class VariantTest {
             final var mappings = BedrockProtocol.MAPPINGS;
             mappings.load();
             final var user = new UserConnectionImpl(null);
+            for (final boolean saddled : new boolean[]{true, false}) {
+                final var equipment = new PacketWrapperImpl(ClientboundPackets26_4.SET_EQUIPMENT, null, user);
+                PacketFactory.writeJavaStriderSaddle(equipment, 61, saddled);
+                check(equipment.get(Types.VAR_INT, 0) == 61, "strider entity id");
+                check(equipment.get(Types.BYTE, 0) == 7, "single Java saddle slot");
+                final var item = equipment.get(VersionedTypes.V26_4.item, 0);
+                check(saddled ? item.identifier() == mappings.getJavaItems().get("minecraft:saddle") && item.amount() == 1
+                    : item.isEmpty(), "strider saddle update");
+            }
             final String[] names = {"arrow", "firework_star", "suspicious_stew", "ominous_bottle"};
             final ItemEntry[] entries = new ItemEntry[names.length];
             for (int i = 0; i < names.length; i++) {
