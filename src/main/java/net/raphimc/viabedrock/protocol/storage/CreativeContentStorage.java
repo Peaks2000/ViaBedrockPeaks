@@ -11,8 +11,10 @@ package net.raphimc.viabedrock.protocol.storage;
 
 import com.viaversion.viaversion.api.connection.StoredObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.data.StructuredDataContainer;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.item.data.Enchantments;
 import com.viaversion.viaversion.api.minecraft.item.data.FireworkExplosion;
 import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
@@ -63,7 +65,8 @@ public final class CreativeContentStorage extends StoredObject {
             }
             // A shared Java ID alone cannot identify the Bedrock creative network ID.
             final var offered = creativeItem.javaItem().dataContainer();
-            if (!samePotion(requested.get(StructuredDataKey.POTION_CONTENTS1_21_2), offered.get(StructuredDataKey.POTION_CONTENTS1_21_2))
+            if (!sameEnchantments(requested, offered)
+                || !samePotion(requested.get(StructuredDataKey.POTION_CONTENTS1_21_2), offered.get(StructuredDataKey.POTION_CONTENTS1_21_2))
                 || !sameExplosion(requested.get(StructuredDataKey.FIREWORK_EXPLOSION), offered.get(StructuredDataKey.FIREWORK_EXPLOSION))
                 || !Arrays.equals(requested.get(StructuredDataKey.SUSPICIOUS_STEW_EFFECTS), offered.get(StructuredDataKey.SUSPICIOUS_STEW_EFFECTS))
                 || !Objects.equals(requested.get(StructuredDataKey.OMINOUS_BOTTLE_AMPLIFIER), offered.get(StructuredDataKey.OMINOUS_BOTTLE_AMPLIFIER))) {
@@ -74,6 +77,18 @@ public final class CreativeContentStorage extends StoredObject {
             }
         }
         return identifierFallback != null ? identifierFallback.withAmount(requestedItem.amount()) : null;
+    }
+
+    // Java's creative menu stores a book's enchantments, while translated Bedrock items apply them.
+    // Unenchanted catalog items still stand in for enchanted tools, which Bedrock does not offer.
+    private static boolean sameEnchantments(final StructuredDataContainer requested, final StructuredDataContainer offered) {
+        final Enchantments stored = requested.get(StructuredDataKey.STORED_ENCHANTMENTS1_21_5);
+        final Enchantments available = offered.get(StructuredDataKey.ENCHANTMENTS1_21_5);
+        if (stored == null && (available == null || available.size() == 0)) {
+            return true;
+        }
+        final Enchantments wanted = stored != null ? stored : requested.get(StructuredDataKey.ENCHANTMENTS1_21_5);
+        return wanted != null && available != null && wanted.enchantments().equals(available.enchantments());
     }
 
     private static boolean sameExplosion(final FireworkExplosion requested, final FireworkExplosion offered) {
