@@ -33,6 +33,7 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.ParticleType;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ItemVersion;
+import net.raphimc.viabedrock.protocol.data.generated.java.EntityDataFields;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 import net.raphimc.viabedrock.protocol.model.ItemEntry;
 import net.raphimc.viabedrock.protocol.storage.CreativeContentStorage;
@@ -42,6 +43,7 @@ import net.raphimc.viabedrock.tool.ToolPlatform;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.UUID;
 
 public final class VariantTest {
@@ -112,6 +114,7 @@ public final class VariantTest {
                 check(result.size() == 1 && result.get(0).value().equals(type == EntityTypes26_4.TRADER_LLAMA
                     ? Integer.valueOf(2) : EntityMetadataRewriter.villagerData(2, 0, 0)), type.name());
             }
+            checkEntityFlags(user);
             for (final String name : new String[]{"diamond_shine", "glimmer", "brand_hexagon", "trail.icicles", "trail_aurora",
                 "catpaw", "kill_effect.snowball_fight", "trophy_trail"}) {
                 check(mappings.getBedrockToJavaParticles().containsKey(ParticleTracker.nativeEffect("cubecraft:" + name)), name);
@@ -127,6 +130,33 @@ public final class VariantTest {
         } finally {
             ToolPlatform.shutdown();
         }
+    }
+
+    // A field which the Java entity lacks aborts the connection, so cover every type a server can spawn.
+    private static void checkEntityFlags(final UserConnectionImpl user) {
+        final var failures = new ArrayList<String>();
+        for (final EntityTypes26_4 type : new HashSet<>(BedrockProtocol.MAPPINGS.getBedrockToJavaEntities().values())) {
+            for (final long flags : new long[]{0L, -1L}) {
+                final var entity = new Entity(user, 1, 1, "test", 1, UUID.randomUUID(), type);
+                final var value = new EntityData(0, EntityDataTypesBedrock.LONG, flags);
+                entity.entityData().put(ActorDataIds.RESERVED_0, value);
+                entity.entityData().put(ActorDataIds.RESERVED_092, value);
+                for (final ActorDataIds id : new ActorDataIds[]{ActorDataIds.RESERVED_0, ActorDataIds.RESERVED_092}) {
+                    final var result = new ArrayList<EntityData>();
+                    try {
+                        EntityMetadataRewriter.rewrite(user, entity, id, value, result);
+                    } catch (final RuntimeException e) {
+                        failures.add(type + ": " + e);
+                    }
+                    if (type == EntityTypes26_4.SNOW_GOLEM && failures.isEmpty()) {
+                        final int pumpkin = entity.getJavaEntityDataIndex(EntityDataFields.PUMPKIN);
+                        check(result.stream().anyMatch(data -> data.id() == pumpkin
+                            && data.value().equals((byte) (flags == 0L ? 0x10 : 0))), "snow golem pumpkin");
+                    }
+                }
+            }
+        }
+        check(failures.isEmpty(), "entity flags: " + new HashSet<>(failures));
     }
 
     private static void check(final boolean success, final String name) {
