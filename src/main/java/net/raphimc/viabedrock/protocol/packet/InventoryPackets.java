@@ -174,7 +174,7 @@ public final class InventoryPackets {
                 case CONTAINER -> container = new ChestContainer(wrapper.user(), containerId, title, position,
                     blockContainerSize(blockTag, blockEntity), blockTag);
                 case WORKBENCH -> container = new CraftingTableContainer(wrapper.user(), containerId, new TranslationComponent("container.crafting"));
-                case ANVIL -> container = new AnvilContainer(wrapper.user(), containerId, title, position);
+                case ANVIL -> container = new AnvilContainer(wrapper.user(), containerId, new TranslationComponent("container.repair"), position);
                 case FURNACE, BLAST_FURNACE, SMOKER -> container = new FurnaceContainer(wrapper.user(), containerId, type, title, position);
                 case TRADE -> container = new MerchantContainer(wrapper.user(), containerId,
                     new TranslationComponent(entityUniqueId == -1L ? "entity.minecraft.wandering_trader" : "entity.minecraft.villager"));
@@ -916,6 +916,13 @@ public final class InventoryPackets {
                 queueClick(user, menu, containerId, revision, slot, button, action);
             }
         });
+        protocol.registerServerbound(ServerboundPackets26_3.RENAME_ITEM, null, wrapper -> {
+            wrapper.cancel();
+            final String name = wrapper.read(Types.STRING);
+            if (wrapper.user().get(InventoryTracker.class).getCurrentContainer() instanceof AnvilContainer anvil) {
+                anvil.rename(name);
+            }
+        });
         protocol.registerServerbound(ServerboundPackets26_3.SELECT_TRADE, null, wrapper -> {
             wrapper.cancel();
             final int index = wrapper.read(Types.VAR_INT);
@@ -1027,6 +1034,17 @@ public final class InventoryPackets {
                     inventoryTracker.cancelOpeningClicks();
                     if (container == null) {
                         wrapper.cancel();
+                        return;
+                    }
+
+                    if (container instanceof AnvilContainer anvil) {
+                        wrapper.cancel();
+                        user.get(InventoryRequestTracker.class).executeWhenIdle(() -> {
+                            if (inventoryTracker.getCurrentContainer() == anvil) {
+                                anvil.returnInputs();
+                                closeIfCurrent(user, inventoryTracker, anvil);
+                            }
+                        });
                         return;
                     }
 
@@ -1249,7 +1267,8 @@ public final class InventoryPackets {
 
         // Entering creative can make Java echo every existing inventory slot. Sending those
         // no-op updates to Bedrock creates needless predictions and stale client request IDs.
-        if (target != null && target.container().getJavaItem(target.slot()).equals(item)) {
+        if (target != null && (target.container().getJavaItem(target.slot()).equals(item)
+            || CreativeContentStorage.isEnchantedEcho(target.container().getJavaItem(target.slot()), item))) {
             return;
         }
 

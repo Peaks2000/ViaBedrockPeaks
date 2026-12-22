@@ -17,6 +17,7 @@
  */
 package net.raphimc.viabedrock.protocol.storage;
 
+import net.raphimc.viabedrock.api.model.container.AnvilContainer;
 import com.viaversion.viaversion.api.connection.StoredObject;
 import com.viaversion.viaversion.api.connection.UserConnection;
 import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
@@ -135,6 +136,9 @@ public class InventoryTracker extends StoredObject {
             case ArmorContainer -> this.armorContainer;
             case CursorContainer, CraftingInputContainer, CraftingOutputPreviewContainer, CreatedOutputContainer -> this.hudContainer;
             case DynamicContainer -> this.dynamicContainerRegistry.get(containerName);
+            // Anvil replies number their slots differently from the container, so match by name alone
+            case AnvilInputContainer, AnvilMaterialContainer, AnvilResultPreviewContainer ->
+                this.currentContainer instanceof AnvilContainer ? this.currentContainer : null;
             default -> this.currentContainer != null && containerName.equals(this.currentContainer.getFullContainerName(slot)) ? this.currentContainer : null;
         };
     }

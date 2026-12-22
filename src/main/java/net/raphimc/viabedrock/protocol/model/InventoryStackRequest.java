@@ -48,7 +48,7 @@ public record InventoryStackRequest(int requestId, List<Action> actions) {
         }
     }
 
-    public sealed interface Action permits Take, Place, Swap, Drop, Destroy, Consume, Create, CraftRecipe, CraftCreative, CraftResultsDeprecated {
+    public sealed interface Action permits Take, Place, Swap, Drop, Destroy, Consume, Create, CraftRecipe, CraftRecipeOptional, CraftCreative, CraftResultsDeprecated {
 
         ItemStackRequestActionType type();
 
@@ -160,6 +160,19 @@ public record InventoryStackRequest(int requestId, List<Action> actions) {
         @Override
         public int mappedType() {
             return 10; // Protocol 2168 removes the two deprecated item-container actions from the mapped enum.
+        }
+    }
+
+    /** An anvil craft. The text is the new item name, or null when the name is unchanged. */
+    public record CraftRecipeOptional(int recipeNetworkId, String filterText) implements Action {
+        @Override
+        public ItemStackRequestActionType type() {
+            return ItemStackRequestActionType.CraftRecipeOptional;
+        }
+
+        @Override
+        public int mappedType() {
+            return 13; // Protocol 2168 removes the two deprecated item-container actions from the mapped enum.
         }
     }
 

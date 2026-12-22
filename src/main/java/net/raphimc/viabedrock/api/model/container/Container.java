@@ -207,7 +207,8 @@ public abstract class Container {
             }
 
             final SlotRef target = this.resolveJavaSlot(javaSlot, tracker);
-            if (target == null || (target.container() == cursor && target.slot() == 0)) {
+            if (target == null || (target.container() == cursor && target.slot() == 0)
+                    || (target.container() instanceof AnvilContainer && target.slot() == 2)) {
                 return true;
             }
             final BedrockItem targetItem = target.container().getItem(target.slot());
@@ -770,7 +771,7 @@ public abstract class Container {
                 destinations.add(new SlotRef(horse, slot));
             }
         } else {
-            for (int slot = 0; slot < this.size(); slot++) {
+            for (int slot = 0; slot < (this instanceof AnvilContainer ? 2 : this.size()); slot++) {
                 destinations.add(new SlotRef(this, slot));
             }
         }

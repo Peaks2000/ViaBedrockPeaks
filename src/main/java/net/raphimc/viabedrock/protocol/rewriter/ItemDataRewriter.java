@@ -89,7 +89,9 @@ public final class ItemDataRewriter {
                     }
                 }
 
-                javaItem.dataContainer().set(StructuredDataKey.ENCHANTMENTS1_21_5, javaEnchantments);
+                // Java's anvil only applies books whose enchantments are stored
+                javaItem.dataContainer().set(javaItem.identifier() == BedrockProtocol.MAPPINGS.getJavaItems().get("minecraft:enchanted_book")
+                    ? StructuredDataKey.STORED_ENCHANTMENTS1_21_5 : StructuredDataKey.ENCHANTMENTS1_21_5, javaEnchantments);
             }
 
         }

@@ -47,6 +47,34 @@ public final class CreativeContentStorage extends StoredObject {
         this.items.add(new CreativeItem(networkId, bedrockItem.copy(), normalizedJavaItem));
     }
 
+    /**
+     * Entering creative makes Java send the inventory back. Bedrock has no creative entry for enchanted gear,
+     * so treating that echo as a new creative item would replace the gear with a plain copy.
+     */
+    public static boolean isEnchantedEcho(final Item tracked, final Item requested) {
+        if (tracked.isEmpty() || requested.isEmpty() || tracked.identifier() != requested.identifier() || tracked.amount() != requested.amount()) {
+            return false;
+        }
+        final var before = tracked.dataContainer();
+        final var after = requested.dataContainer();
+        final Enchantments enchantments = enchantments(before);
+        final Enchantments echoed = enchantments(after);
+        return enchantments != null && echoed != null && enchantments.size() > 0
+            && enchantments.enchantments().equals(echoed.enchantments())
+            && damage(before) == damage(after);
+    }
+
+    // Bedrock items record zero damage, which Java leaves out when it sends an item back
+    private static int damage(final StructuredDataContainer data) {
+        final Integer damage = data.get(StructuredDataKey.DAMAGE);
+        return damage != null ? damage : 0;
+    }
+
+    private static Enchantments enchantments(final StructuredDataContainer data) {
+        final Enchantments stored = data.get(StructuredDataKey.STORED_ENCHANTMENTS1_21_5);
+        return stored != null ? stored : data.get(StructuredDataKey.ENCHANTMENTS1_21_5);
+    }
+
     public CreativeItem find(final Item requestedItem) {
         if (requestedItem.isEmpty()) {
             return null;
@@ -83,7 +111,8 @@ public final class CreativeContentStorage extends StoredObject {
     // Unenchanted catalog items still stand in for enchanted tools, which Bedrock does not offer.
     private static boolean sameEnchantments(final StructuredDataContainer requested, final StructuredDataContainer offered) {
         final Enchantments stored = requested.get(StructuredDataKey.STORED_ENCHANTMENTS1_21_5);
-        final Enchantments available = offered.get(StructuredDataKey.ENCHANTMENTS1_21_5);
+        final Enchantments offeredStored = offered.get(StructuredDataKey.STORED_ENCHANTMENTS1_21_5);
+        final Enchantments available = offeredStored != null ? offeredStored : offered.get(StructuredDataKey.ENCHANTMENTS1_21_5);
         if (stored == null && (available == null || available.size() == 0)) {
             return true;
         }

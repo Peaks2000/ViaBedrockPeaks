@@ -9,6 +9,9 @@
  */
 package net.raphimc.viabedrock.protocol.types.inventory;
 
+import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.TextProcessingEventOrigin;
+import java.util.ArrayList;
+import java.util.List;
 import com.viaversion.viaversion.api.type.Type;
 import io.netty.buffer.ByteBuf;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
@@ -41,8 +44,17 @@ public final class InventoryStackRequestType extends Type<InventoryStackRequest>
             buffer.writeByte(action.type().getValue()); // Cereal variant discriminator, separate from the mapped ID
             this.writeAction(buffer, action);
         }
-        BedrockTypes.UNSIGNED_VAR_INT.write(buffer, 0); // filter strings
-        buffer.writeIntLE(-1); // no text-processing origin
+        final List<String> filterStrings = new ArrayList<>();
+        for (InventoryStackRequest.Action action : request.actions()) {
+            if (action instanceof InventoryStackRequest.CraftRecipeOptional optional && optional.filterText() != null) {
+                filterStrings.add(optional.filterText());
+            }
+        }
+        BedrockTypes.UNSIGNED_VAR_INT.write(buffer, filterStrings.size());
+        for (String filterString : filterStrings) {
+            BedrockTypes.STRING.write(buffer, filterString);
+        }
+        buffer.writeIntLE(filterStrings.isEmpty() ? -1 : TextProcessingEventOrigin.AnvilText.getValue());
     }
 
     private void writeAction(final ByteBuf buffer, final InventoryStackRequest.Action action) {
@@ -68,6 +80,9 @@ public final class InventoryStackRequestType extends Type<InventoryStackRequest>
         } else if (action instanceof InventoryStackRequest.CraftRecipe craftRecipe) {
             BedrockTypes.UNSIGNED_VAR_INT.write(buffer, craftRecipe.recipeNetworkId());
             buffer.writeByte(craftRecipe.requestedCrafts());
+        } else if (action instanceof InventoryStackRequest.CraftRecipeOptional optional) {
+            BedrockTypes.UNSIGNED_VAR_INT.write(buffer, optional.recipeNetworkId());
+            buffer.writeIntLE(optional.filterText() != null ? 0 : -1);
         } else if (action instanceof InventoryStackRequest.CraftCreative craftCreative) {
             BedrockTypes.UNSIGNED_VAR_INT.write(buffer, craftCreative.creativeItemNetworkId());
             buffer.writeByte(craftCreative.requestedCrafts());
