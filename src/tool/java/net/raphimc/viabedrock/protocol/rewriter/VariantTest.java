@@ -56,7 +56,7 @@ public final class VariantTest {
             final var user = new UserConnectionImpl(null);
             for (final boolean saddled : new boolean[]{true, false}) {
                 final var equipment = new PacketWrapperImpl(ClientboundPackets26_4.SET_EQUIPMENT, null, user);
-                PacketFactory.writeJavaStriderSaddle(equipment, 61, saddled);
+                PacketFactory.writeJavaSaddle(equipment, 61, saddled);
                 check(equipment.get(Types.VAR_INT, 0) == 61, "strider entity id");
                 check(equipment.get(Types.BYTE, 0) == 7, "single Java saddle slot");
                 final var item = equipment.get(VersionedTypes.V26_4.item, 0);
@@ -147,6 +147,11 @@ public final class VariantTest {
                         EntityMetadataRewriter.rewrite(user, entity, id, value, result);
                     } catch (final RuntimeException e) {
                         failures.add(type + ": " + e);
+                    }
+                    if (type.isOrHasParent(EntityTypes26_4.ABSTRACT_HORSE) && failures.isEmpty()) {
+                        final int horseFlags = entity.getJavaEntityDataIndex(EntityDataFields.FLAGS);
+                        check(result.stream().anyMatch(data -> data.id() == horseFlags
+                            && data.value().equals((byte) (flags == 0L ? 0 : 0x02))), "tamed " + type);
                     }
                     if (type == EntityTypes26_4.SNOW_GOLEM && failures.isEmpty()) {
                         final int pumpkin = entity.getJavaEntityDataIndex(EntityDataFields.PUMPKIN);

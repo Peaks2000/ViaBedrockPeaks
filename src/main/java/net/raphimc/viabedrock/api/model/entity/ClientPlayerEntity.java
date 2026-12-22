@@ -68,6 +68,9 @@ public class ClientPlayerEntity extends PlayerEntity {
             "d208fc00-42aa-4aad-9276-d5446530de43", "Sprinting speed boost", 0.3F,
             AttributeModifierOperation.OPERATION_MULTIPLY_TOTAL, AttributeOperands.OPERAND_CURRENT, false);
 
+    private static final int NO_DISMOUNT = Integer.MIN_VALUE;
+    private static final int DISMOUNT_TIMEOUT_TICKS = 20;
+
     private final AtomicInteger teleportId = new AtomicInteger(1);
     private final GameSessionStorage gameSession;
 
@@ -96,6 +99,7 @@ public class ClientPlayerEntity extends PlayerEntity {
     private final List<AuthInputBlockAction> authInputBlockActions = new ArrayList<>();
     private Set<InputFlag> inputFlags = EnumSet.noneOf(InputFlag.class);
     private Set<InputFlag> prevInputFlags = EnumSet.noneOf(InputFlag.class);
+    private Set<InputFlag> earlierInputFlags = EnumSet.noneOf(InputFlag.class);
     private boolean horizontalCollision;
     private boolean sneaking;
     private double sneakingSpeed = 0.3D;
@@ -104,9 +108,11 @@ public class ClientPlayerEntity extends PlayerEntity {
     private boolean gliding;
 
     // Riding
-    private boolean requestedDismount = false;
+    private int dismountRequestTick = NO_DISMOUNT;
     private boolean paddlingLeft;
     private boolean paddlingRight;
+    private boolean steeringVehicle;
+    private boolean movedVehicle;
 
     // Misc data
     private GameType gameType;
@@ -136,16 +142,24 @@ public class ClientPlayerEntity extends PlayerEntity {
 
         this.prevPosition = this.position;
         this.prevOnGround = this.onGround;
+        this.earlierInputFlags = this.prevInputFlags;
+        this.steeringVehicle = this.movedVehicle;
+        this.movedVehicle = false;
         this.prevInputFlags = this.inputFlags;
     }
 
     public void requestDismount() {
-        if (this.mountRuntimeId == -1 || this.requestedDismount) {
+        if (this.mountRuntimeId == -1 || this.isDismounting()) {
             return;
         }
 
         PlayerActionPacketFactory.sendBedrockDismount(this.user, this.mountRuntimeId);
-        this.requestedDismount = true;
+        this.dismountRequestTick = this.age;
+    }
+
+    // The server can refuse a dismount without answering, so stop waiting after a second.
+    private boolean isDismounting() {
+        return this.dismountRequestTick != NO_DISMOUNT && this.age - this.dismountRequestTick < DISMOUNT_TIMEOUT_TICKS;
     }
 
     public void setPaddling(final boolean left, final boolean right) {
@@ -163,13 +177,19 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public void updateVehicleMovement(final Position3f javaPosition, final float javaYaw, final float javaPitch,
                                       final boolean onGround) {
+        // Java sends this every tick, but only for a vehicle it lets the player steer.
+        this.movedVehicle = true;
+        if (!this.steeringVehicle) {
+            this.steeringVehicle = true;
+            this.vehiclePredictions.reset(this.age);
+        }
         final Entity vehicle = this.clientPredictedVehicle();
         if (vehicle == null) {
             return;
         }
 
         this.updateVehiclePrediction(vehicle, javaPosition.add(0F, vehicle.eyeOffset(), 0F),
-            bedrockBoatRotation(javaYaw, javaPitch), onGround);
+            new Position2f(javaPitch, vehicle.bedrockYaw(javaYaw)), onGround);
     }
 
     public void updateVehiclePrediction(final Entity vehicle, final Position3f bedrockPosition,
@@ -181,7 +201,16 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public Entity clientPredictedVehicle() {
         final Entity vehicle = this.mountRuntimeId != -1 ? this.user.get(EntityTracker.class).getEntityByRid(this.mountRuntimeId) : null;
-        return vehicle != null && vehicle.position() != null && vehicle.isBoat() && vehicle.isControlledBy(this.uniqueId) ? vehicle : null;
+        if (vehicle == null || vehicle.position() == null || !vehicle.isControlledBy(this.uniqueId)) {
+            return null;
+        }
+        // Bedrock takes the reported position as the player's own once it removes the rider. The
+        // vehicle's position is lower than the player's eyes and would leave them in the ground.
+        if (this.isDismounting()) {
+            return null;
+        }
+        // Java can refuse to steer a horse which Bedrock considers ready. It would then never move.
+        return vehicle.isBoat() || this.steeringVehicle && vehicle.isClientPredictedVehicle() ? vehicle : null;
     }
 
     public void syncVehiclePosition(final Entity vehicle, final Position3f position, final Position2f rotation, final boolean onGround) {
@@ -202,9 +231,11 @@ public class ClientPlayerEntity extends PlayerEntity {
     @Override
     public void setMountEntityRuntimeId(final long runtimeId) {
         if (this.mountRuntimeId != runtimeId) {
-            this.requestedDismount = false;
+            this.dismountRequestTick = NO_DISMOUNT;
             this.paddlingLeft = false;
             this.paddlingRight = false;
+            this.steeringVehicle = false;
+            this.movedVehicle = false;
             this.movementPredictions.reset(this.age);
             this.vehiclePredictions.reset(this.age);
         }
@@ -701,6 +732,11 @@ public class ClientPlayerEntity extends PlayerEntity {
         return this.prevInputFlags;
     }
 
+    /** The input before {@link #prevInputFlags()}. */
+    public Set<InputFlag> earlierInputFlags() {
+        return this.earlierInputFlags;
+    }
+
     public boolean horizontalCollision() {
         return this.horizontalCollision;
     }
@@ -852,10 +888,6 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     public void setBlockBreakingInfo(final BlockBreakingInfo blockBreakingInfo) {
         this.blockBreakingInfo = blockBreakingInfo;
-    }
-
-    public void setRequestedDismount(final boolean requestedDismount) {
-        this.requestedDismount = requestedDismount;
     }
 
     @Override

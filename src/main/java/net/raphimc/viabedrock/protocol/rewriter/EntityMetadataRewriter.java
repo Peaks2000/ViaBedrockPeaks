@@ -201,6 +201,12 @@ public final class EntityMetadataRewriter {
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.LAYING_EGG), VersionedTypes.V26_4.entityDataTypes().booleanType, bedrockFlags.contains(ActorFlags.LAYING_EGG)));
                 }
 
+                if (entity.javaType().isOrHasParent(EntityTypes26_4.ABSTRACT_HORSE)) {
+                    // Java only accepts a saddle on most of these once they are tamed.
+                    final byte tamed = (byte) (bedrockFlags.contains(ActorFlags.TAMED) ? 0x02 : 0);
+                    javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.FLAGS), VersionedTypes.V26_4.entityDataTypes().byteType, tamed));
+                }
+
                 if (entity.javaType().isOrHasParent(EntityTypes26_4.ABSTRACT_CHESTED_HORSE)) {
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.CHEST), VersionedTypes.V26_4.entityDataTypes().booleanType, bedrockFlags.contains(ActorFlags.CHESTED)));
                 }

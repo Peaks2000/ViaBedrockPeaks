@@ -54,7 +54,7 @@ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 
 public final class PacketFactory {
 
-    public static void writeJavaStriderSaddle(final PacketWrapper packet, final int entityId, final boolean saddled) {
+    public static void writeJavaSaddle(final PacketWrapper packet, final int entityId, final boolean saddled) {
         packet.write(Types.VAR_INT, entityId);
         packet.write(Types.BYTE, (byte) EquipmentSlot.SADDLE.ordinal());
         packet.write(VersionedTypes.V26_4.item, saddled

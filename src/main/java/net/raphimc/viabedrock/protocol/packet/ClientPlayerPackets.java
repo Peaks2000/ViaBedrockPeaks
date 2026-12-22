@@ -452,6 +452,9 @@ public final class ClientPlayerPackets {
                         PacketFactory.sendBedrockOpenInventory(wrapper.user());
                     }
                 }
+                case START_RIDING_JUMP, STOP_RIDING_JUMP -> {
+                    // Bedrock charges a horse's jump from the held jump input.
+                }
                 case STOP_SLEEPING -> clientPlayer.sendPlayerActionPacketToServer(PlayerActionType.StopSleeping);
                 case START_SPRINTING, STOP_SPRINTING -> {
                     final boolean sprinting = action == PlayerCommandAction.START_SPRINTING;
@@ -692,6 +695,7 @@ public final class ClientPlayerPackets {
             final Position3f prevPosition = clientPlayer.prevPosition();
             final boolean prevOnGround = clientPlayer.prevOnGround();
             final Set<InputFlag> prevInputFlags = clientPlayer.prevInputFlags();
+            final Set<InputFlag> earlierInputFlags = clientPlayer.earlierInputFlags();
             final boolean groundedJump = Boolean.TRUE.equals(
                 wrapper.user().getChannel().attr(PlayerFluidInput.GROUNDED_JUMP).getAndSet(null));
             clientPlayer.updateRiderPosition(wrapper.user().getChannel().attr(PlayerFluidInput.RIDER_POSITION).getAndSet(null));
@@ -741,12 +745,22 @@ public final class ClientPlayerPackets {
             }
 
             final Position3f positionDelta = clientPlayer.authInputPosition().subtract(prevPosition);
+            if (clientPlayer.inputFlags().contains(InputFlag.SHIFT) && !prevInputFlags.contains(InputFlag.SHIFT)) {
+                // Bedrock removes the rider before it reads this tick's position.
+                clientPlayer.requestDismount();
+            }
             final Entity vehicle = clientPlayer.clientPredictedVehicle();
             final float[] vehicleVelocity = wrapper.user().getChannel().attr(PlayerFluidInput.VEHICLE_VELOCITY).getAndSet(null);
             final Position3f vehicleMovement = vehicle != null ? clientPlayer.recordVehiclePrediction(vehicle, vehicleVelocity) : null;
             if (vehicle == null) {
                 clientPlayer.recordMovementPrediction(positionDelta);
             }
+
+            // Java moves a ridden horse with the keys from the previous tick. Report the keys which
+            // produced this movement, or Bedrock starts, stops and jumps the horse a tick early.
+            final boolean ridingHorse = vehicle != null && !vehicle.isBoat();
+            final Set<InputFlag> movementInput = ridingHorse ? prevInputFlags : clientPlayer.inputFlags();
+            final Set<InputFlag> prevMovementInput = ridingHorse ? earlierInputFlags : prevInputFlags;
 
             clientPlayer.addAuthInputData(PlayerAuthInputData.BlockBreakingDelayEnabled);
             if (vehicle != null ? vehicle.isOnGround() : clientPlayer.isOnGround()) {
@@ -755,21 +769,21 @@ public final class ClientPlayerPackets {
             if (clientPlayer.horizontalCollision()) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.HorizontalCollision);
             }
-            if (clientPlayer.inputFlags().contains(InputFlag.FORWARD)) {
+            if (movementInput.contains(InputFlag.FORWARD)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.Up);
             }
-            if (clientPlayer.inputFlags().contains(InputFlag.BACKWARD)) {
+            if (movementInput.contains(InputFlag.BACKWARD)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.Down);
             }
-            if (clientPlayer.inputFlags().contains(InputFlag.LEFT)) {
+            if (movementInput.contains(InputFlag.LEFT)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.Left);
             }
-            if (clientPlayer.inputFlags().contains(InputFlag.RIGHT)) {
+            if (movementInput.contains(InputFlag.RIGHT)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.Right);
             }
             clientPlayer.authInputData().addAll(verticalMovementInput(
                 clientPlayer.abilities().getBooleanValue(AbilitiesIndex.Flying),
-                clientPlayer.inputFlags().contains(InputFlag.JUMP),
+                movementInput.contains(InputFlag.JUMP),
                 clientPlayer.inputFlags().contains(InputFlag.SHIFT),
                 clientPlayer.isOnClimbable(),
                 clientPlayer.horizontalCollision(),
@@ -781,15 +795,14 @@ public final class ClientPlayerPackets {
             if (clientPlayer.isSprinting()) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.Sprinting);
             }
-            if (clientPlayer.inputFlags().contains(InputFlag.JUMP) && !prevInputFlags.contains(InputFlag.JUMP)) {
+            if (movementInput.contains(InputFlag.JUMP) && !prevMovementInput.contains(InputFlag.JUMP)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.JumpPressedRaw);
             }
-            if (prevInputFlags.contains(InputFlag.JUMP) && !clientPlayer.inputFlags().contains(InputFlag.JUMP)) {
+            if (prevMovementInput.contains(InputFlag.JUMP) && !movementInput.contains(InputFlag.JUMP)) {
                 clientPlayer.addAuthInputData(PlayerAuthInputData.JumpReleasedRaw);
             }
             if (clientPlayer.inputFlags().contains(InputFlag.SHIFT) && !prevInputFlags.contains(InputFlag.SHIFT)) {
                 clientPlayer.setSneaking(true);
-                clientPlayer.requestDismount();
                 clientPlayer.addAuthInputData(PlayerAuthInputData.SneakPressedRaw, PlayerAuthInputData.StartSneaking);
             }
             if (prevInputFlags.contains(InputFlag.SHIFT) && !clientPlayer.inputFlags().contains(InputFlag.SHIFT)) {

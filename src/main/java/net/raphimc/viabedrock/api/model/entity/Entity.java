@@ -143,7 +143,7 @@ public class Entity {
 
     public final void updateEntityData(final EntityData[] entityData, final List<EntityData> javaEntityData) {
         final boolean wasBaby = this.hasEntityFlag(ActorFlags.BABY);
-        final boolean wasSaddled = this.javaType == EntityTypes26_4.STRIDER && this.hasEntityFlag(ActorFlags.SADDLED);
+        final boolean wasSaddled = this.isSaddled();
         boolean scaleChanged = false;
         ActorDataIds flagsToTranslate = null;
         for (EntityData data : entityData) {
@@ -179,11 +179,11 @@ public class Entity {
         }
         if (flagsToTranslate != null) {
             this.translateEntityData(flagsToTranslate, this.entityData.get(flagsToTranslate), javaEntityData);
-            // Bedrock includes the strider's saddle in its flags, including on spawn.
-            // Java renders it from equipment. Only mirror confirmed changes.
-            if (this.javaType == EntityTypes26_4.STRIDER && wasSaddled != this.hasEntityFlag(ActorFlags.SADDLED)) {
+            // Bedrock includes the saddle in its flags, including on spawn. Java renders it from
+            // equipment, and only lets a rider steer a saddled horse. Only mirror confirmed changes.
+            if (wasSaddled != this.isSaddled()) {
                 final PacketWrapper equipment = PacketWrapper.create(ClientboundPackets26_4.SET_EQUIPMENT, this.user);
-                PacketFactory.writeJavaStriderSaddle(equipment, this.javaId, !wasSaddled);
+                PacketFactory.writeJavaSaddle(equipment, this.javaId, !wasSaddled);
                 equipment.send(BedrockProtocol.class);
             }
         }
@@ -247,8 +247,28 @@ public class Entity {
         return "minecraft:boat".equals(this.type) || "minecraft:chest_boat".equals(this.type);
     }
 
+    /** True for mobs whose saddle Java shows from their equipment. */
+    public boolean isSaddled() {
+        return (this.javaType == EntityTypes26_4.STRIDER || this.isRideableHorse()) && this.hasEntityFlag(ActorFlags.SADDLED);
+    }
+
+    /** Horses, donkeys, mules and camels. Llamas cannot be steered. */
+    private boolean isRideableHorse() {
+        return this.javaType != null && this.javaType.isOrHasParent(EntityTypes26_4.ABSTRACT_HORSE)
+            && !this.javaType.isOrHasParent(EntityTypes26_4.LLAMA);
+    }
+
+    /** True for vehicles which the Bedrock client moves itself and reports in its input. */
+    public boolean isClientPredictedVehicle() {
+        return this.isBoat() || this.isRideableHorse() && this.isSaddled();
+    }
+
     public float javaYaw(final float bedrockYaw) {
         return this.isBoat() ? MathUtil.wrapDegrees(bedrockYaw - 90F) : bedrockYaw;
+    }
+
+    public float bedrockYaw(final float javaYaw) {
+        return this.isBoat() ? MathUtil.wrapDegrees(javaYaw + 90F) : javaYaw;
     }
 
     public long uniqueId() {
