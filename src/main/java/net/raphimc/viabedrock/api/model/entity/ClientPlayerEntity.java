@@ -109,6 +109,7 @@ public class ClientPlayerEntity extends PlayerEntity {
 
     // Riding
     private int dismountRequestTick = NO_DISMOUNT;
+    private boolean liftedOutOfSeat;
     private boolean paddlingLeft;
     private boolean paddlingRight;
     private boolean steeringVehicle;
@@ -160,6 +161,35 @@ public class ClientPlayerEntity extends PlayerEntity {
     // The server can refuse a dismount without answering, so stop waiting after a second.
     private boolean isDismounting() {
         return this.dismountRequestTick != NO_DISMOUNT && this.age - this.dismountRequestTick < DISMOUNT_TIMEOUT_TICKS;
+    }
+
+    /**
+     * Seats in boats and minecarts are below the ground beside them, so leaving from there drops the
+     * player into it. Bedrock uses the position reported with the request, before it confirms.
+     */
+    public void liftOutOfSeat() {
+        final Entity vehicle = this.isDismounting() ? this.user.get(EntityTracker.class).getEntityByRid(this.mountRuntimeId) : null;
+        if (vehicle != null && this.isBelow(vehicle)) {
+            this.position = this.positionAtBase(vehicle);
+            this.liftedOutOfSeat = true;
+        }
+    }
+
+    /** Call after Java has removed the rider, it ignores positions before that. */
+    public void leaveVehicle(final Entity vehicle) {
+        if (this.liftedOutOfSeat || this.isBelow(vehicle)) {
+            this.liftedOutOfSeat = false;
+            this.setPosition(this.positionAtBase(vehicle));
+            this.sendPlayerPositionPacketToClient(EnumSet.of(Relative.X, Relative.Z, Relative.Y_ROT, Relative.X_ROT));
+        }
+    }
+
+    private boolean isBelow(final Entity vehicle) {
+        return vehicle.position() != null && this.position.y() < this.positionAtBase(vehicle).y();
+    }
+
+    private Position3f positionAtBase(final Entity vehicle) {
+        return new Position3f(this.position.x(), vehicle.position().y() - vehicle.eyeOffset() + this.eyeOffset(), this.position.z());
     }
 
     public void setPaddling(final boolean left, final boolean right) {
@@ -232,6 +262,9 @@ public class ClientPlayerEntity extends PlayerEntity {
     public void setMountEntityRuntimeId(final long runtimeId) {
         if (this.mountRuntimeId != runtimeId) {
             this.dismountRequestTick = NO_DISMOUNT;
+            if (runtimeId != -1) {
+                this.liftedOutOfSeat = false;
+            }
             this.paddlingLeft = false;
             this.paddlingRight = false;
             this.steeringVehicle = false;

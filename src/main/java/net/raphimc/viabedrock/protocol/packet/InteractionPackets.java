@@ -319,6 +319,8 @@ public final class InteractionPackets {
                 return;
             }
 
+            final ClientPlayerEntity clientPlayer = entityTracker.getClientPlayer();
+            final boolean wasRiding = clientPlayer.mountEntityRuntimeId() == vehicle.runtimeId();
             if (linkType.type() == ActorLinkType.None) {
                 entityTracker.unlinkPassenger(vehicle, linkType.toEntityUniqueId());
             } else {
@@ -333,6 +335,12 @@ public final class InteractionPackets {
                 }
             }
             PlayerActionPacketFactory.writeJavaSetPassengers(wrapper, vehicle);
+            if (wasRiding && !clientPlayer.isRiding()) {
+                // Java has to remove the rider before it accepts a new position.
+                wrapper.send(BedrockProtocol.class);
+                wrapper.cancel();
+                clientPlayer.leaveVehicle(vehicle);
+            }
         });
 
     }

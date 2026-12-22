@@ -749,6 +749,7 @@ public final class ClientPlayerPackets {
                 // Bedrock removes the rider before it reads this tick's position.
                 clientPlayer.requestDismount();
             }
+            clientPlayer.liftOutOfSeat();
             final Entity vehicle = clientPlayer.clientPredictedVehicle();
             final float[] vehicleVelocity = wrapper.user().getChannel().attr(PlayerFluidInput.VEHICLE_VELOCITY).getAndSet(null);
             final Position3f vehicleMovement = vehicle != null ? clientPlayer.recordVehiclePrediction(vehicle, vehicleVelocity) : null;
