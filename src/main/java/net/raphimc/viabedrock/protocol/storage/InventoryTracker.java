@@ -26,6 +26,7 @@ import com.viaversion.viaversion.libs.fastutil.ints.IntObjectPair;
 import net.lenni0451.mcstructs_bedrock.forms.Form;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.model.container.ChestContainer;
+import net.raphimc.viabedrock.api.model.container.EnchantingContainer;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.model.container.dynamic.BundleContainer;
 import net.raphimc.viabedrock.api.model.container.player.ArmorContainer;
@@ -139,6 +140,8 @@ public class InventoryTracker extends StoredObject {
             // Anvil replies number their slots differently from the container, so match by name alone
             case AnvilInputContainer, AnvilMaterialContainer, AnvilResultPreviewContainer ->
                 this.currentContainer instanceof AnvilContainer ? this.currentContainer : null;
+            case EnchantingInputContainer, EnchantingMaterialContainer ->
+                this.currentContainer instanceof EnchantingContainer ? this.currentContainer : null;
             default -> this.currentContainer != null && containerName.equals(this.currentContainer.getFullContainerName(slot)) ? this.currentContainer : null;
         };
     }

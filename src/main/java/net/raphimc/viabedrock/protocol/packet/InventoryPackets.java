@@ -62,6 +62,9 @@ import net.lenni0451.mcstructs_bedrock.text.utils.BedrockTextUtils;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.chunk.BedrockBlockEntity;
 import net.raphimc.viabedrock.api.model.container.AnvilContainer;
+import net.raphimc.viabedrock.api.model.container.EnchantingContainer;
+import net.raphimc.viabedrock.api.model.container.WorkstationContainer;
+import net.raphimc.viabedrock.protocol.model.EnchantOption;
 import net.raphimc.viabedrock.api.model.container.ChestContainer;
 import net.raphimc.viabedrock.api.model.container.Container;
 import net.raphimc.viabedrock.api.model.container.CraftingTableContainer;
@@ -175,6 +178,7 @@ public final class InventoryPackets {
                     blockContainerSize(blockTag, blockEntity), blockTag);
                 case WORKBENCH -> container = new CraftingTableContainer(wrapper.user(), containerId, new TranslationComponent("container.crafting"));
                 case ANVIL -> container = new AnvilContainer(wrapper.user(), containerId, new TranslationComponent("container.repair"), position);
+                case ENCHANTMENT -> container = new EnchantingContainer(wrapper.user(), containerId, new TranslationComponent("container.enchant"), position);
                 case FURNACE, BLAST_FURNACE, SMOKER -> container = new FurnaceContainer(wrapper.user(), containerId, type, title, position);
                 case TRADE -> container = new MerchantContainer(wrapper.user(), containerId,
                     new TranslationComponent(entityUniqueId == -1L ? "entity.minecraft.wandering_trader" : "entity.minecraft.villager"));
@@ -204,6 +208,13 @@ public final class InventoryPackets {
                 : BedrockProtocol.MAPPINGS.getBedrockToJavaContainers().get(type);
             wrapper.write(Types.VAR_INT, javaMenu); // type
             wrapper.write(Types.TAG, TextUtil.textComponentToNbt(container.title())); // title
+        });
+        protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_ENCHANT_OPTIONS, null, wrapper -> {
+            wrapper.cancel();
+            final EnchantOption[] options = wrapper.read(BedrockTypes.ENCHANT_OPTION_ARRAY);
+            if (wrapper.user().get(InventoryTracker.class).getCurrentContainer() instanceof EnchantingContainer enchanting) {
+                enchanting.setOptions(options);
+            }
         });
         protocol.registerClientbound(ClientboundBedrockPackets.UPDATE_TRADE, ClientboundPackets26_4.MERCHANT_OFFERS, wrapper -> {
             final byte containerId = wrapper.read(Types.BYTE);
@@ -923,6 +934,21 @@ public final class InventoryPackets {
                 anvil.rename(name);
             }
         });
+        protocol.registerServerbound(ServerboundPackets26_3.CONTAINER_BUTTON_CLICK, null, wrapper -> {
+            wrapper.cancel();
+            final int containerId = wrapper.read(Types.VAR_INT);
+            final int button = wrapper.read(Types.VAR_INT);
+            final UserConnection user = wrapper.user();
+            final InventoryTracker tracker = user.get(InventoryTracker.class);
+            if (tracker.getContainerServerbound((byte) containerId) instanceof EnchantingContainer enchanting) {
+                // The item may still be on its way into the table
+                user.get(InventoryRequestTracker.class).executeWhenIdle(() -> {
+                    if (tracker.getCurrentContainer() == enchanting && !enchanting.enchant(button)) {
+                        PacketFactory.sendJavaContainerSetContent(user, enchanting);
+                    }
+                });
+            }
+        });
         protocol.registerServerbound(ServerboundPackets26_3.SELECT_TRADE, null, wrapper -> {
             wrapper.cancel();
             final int index = wrapper.read(Types.VAR_INT);
@@ -1037,12 +1063,12 @@ public final class InventoryPackets {
                         return;
                     }
 
-                    if (container instanceof AnvilContainer anvil) {
+                    if (container instanceof WorkstationContainer workstation) {
                         wrapper.cancel();
                         user.get(InventoryRequestTracker.class).executeWhenIdle(() -> {
-                            if (inventoryTracker.getCurrentContainer() == anvil) {
-                                anvil.returnInputs();
-                                closeIfCurrent(user, inventoryTracker, anvil);
+                            if (inventoryTracker.getCurrentContainer() == workstation) {
+                                workstation.returnInputs();
+                                closeIfCurrent(user, inventoryTracker, workstation);
                             }
                         });
                         return;

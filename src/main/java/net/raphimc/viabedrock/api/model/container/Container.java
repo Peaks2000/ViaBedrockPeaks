@@ -212,8 +212,8 @@ public abstract class Container {
                 return true;
             }
             final BedrockItem targetItem = target.container().getItem(target.slot());
-            if (targetItem.isEmpty()
-                || (!targetItem.isDifferent(cursorItem) && targetItem.amount() < this.maxStackSize(cursorItem))) {
+            if (target.container().mayPlace(target.slot(), cursorItem) && (targetItem.isEmpty()
+                || (!targetItem.isDifferent(cursorItem) && targetItem.amount() < this.capacity(target, cursorItem)))) {
                 this.quickCraftSlots.add((int) javaSlot);
             }
             return true;
@@ -270,8 +270,7 @@ public abstract class Container {
             if (!targetItem.isEmpty() && targetItem.isDifferent(cursorItem)) {
                 continue;
             }
-            final int capacity = targetItem.isEmpty()
-                ? this.maxStackSize(cursorItem) : this.maxStackSize(cursorItem) - targetItem.amount();
+            final int capacity = this.capacity(target, cursorItem) - (targetItem.isEmpty() ? 0 : targetItem.amount());
             final int count = Math.min(Math.min(placePerSlot, capacity), cursorItem.amount());
             if (count <= 0) {
                 continue;
@@ -556,9 +555,11 @@ public abstract class Container {
             );
         }
 
+        if (!target.container().mayPlace(target.slot(), cursorItem)) {
+            return null;
+        }
         if (targetItem.isEmpty() || !targetItem.isDifferent(cursorItem)) {
-            final int capacity = targetItem.isEmpty()
-                ? this.maxStackSize(cursorItem) : this.maxStackSize(cursorItem) - targetItem.amount();
+            final int capacity = this.capacity(target, cursorItem) - (targetItem.isEmpty() ? 0 : targetItem.amount());
             final int requested = button == 0 ? cursorItem.amount() : 1;
             final int count = Math.min(capacity, requested);
             if (count <= 0) {
@@ -575,6 +576,9 @@ public abstract class Container {
             );
         }
 
+        if (cursorItem.amount() > this.capacity(target, cursorItem)) {
+            return null;
+        }
         cursor.setPredictedItem(0, this.markModified(targetItem.copy(), requestId));
         target.container().setPredictedItem(target.slot(), this.markModified(cursorItem.copy(), requestId));
         return new InventoryStackRequest.Swap(
@@ -673,8 +677,25 @@ public abstract class Container {
             return null;
         }
 
+        if (!hotbarItem.isEmpty() && !target.container().mayPlace(target.slot(), hotbarItem)) {
+            return null;
+        }
+        final int moved = Math.min(hotbarItem.amount(), this.capacity(target, hotbarItem));
+        if (moved < hotbarItem.amount() && !targetItem.isEmpty()) {
+            return null;
+        }
+
         this.snapshot(snapshots, target.container());
         this.snapshot(snapshots, inventory);
+        if (moved < hotbarItem.amount()) {
+            target.container().setPredictedItem(target.slot(), this.markModified(this.withAmount(hotbarItem, moved), requestId));
+            inventory.setPredictedItem(hotbarSlot, this.markModified(this.withRemovedAmount(hotbarItem, moved), requestId));
+            return new InventoryStackRequest.Place(
+                moved,
+                this.requestSlot(inventory, hotbarSlot, hotbarItem),
+                this.requestSlot(target.container(), target.slot(), targetItem)
+            );
+        }
         target.container().setPredictedItem(target.slot(), this.markModified(hotbarItem.copy(), requestId));
         inventory.setPredictedItem(hotbarSlot, this.markModified(targetItem.copy(), requestId));
 
@@ -770,6 +791,8 @@ public abstract class Container {
             if (slot >= 0 && horse.getItem(slot).isEmpty()) {
                 destinations.add(new SlotRef(horse, slot));
             }
+        } else if (this instanceof EnchantingContainer enchanting) {
+            destinations.add(new SlotRef(enchanting, enchanting.quickMoveSlot(sourceItem)));
         } else {
             for (int slot = 0; slot < (this instanceof AnvilContainer ? 2 : this.size()); slot++) {
                 destinations.add(new SlotRef(this, slot));
@@ -785,17 +808,20 @@ public abstract class Container {
                 if (destination.container() == source.container() && destination.slot() == source.slot()) {
                     continue;
                 }
+                if (!destination.container().mayPlace(destination.slot(), sourceItem)) {
+                    continue;
+                }
+                final int capacity = this.capacity(destination, sourceItem);
                 final BedrockItem destinationItem = destination.container().getItem(destination.slot());
                 if (merge) {
-                    if (destinationItem.isEmpty() || destinationItem.isDifferent(sourceItem) || destinationItem.amount() >= this.maxStackSize(sourceItem)) {
+                    if (destinationItem.isEmpty() || destinationItem.isDifferent(sourceItem) || destinationItem.amount() >= capacity) {
                         continue;
                     }
                 } else if (!destinationItem.isEmpty()) {
                     continue;
                 }
 
-                final int count = Math.min(sourceItem.amount(), merge
-                    ? this.maxStackSize(sourceItem) - destinationItem.amount() : this.maxStackSize(sourceItem));
+                final int count = Math.min(sourceItem.amount(), merge ? capacity - destinationItem.amount() : capacity);
                 if (count <= 0) {
                     continue;
                 }
@@ -861,6 +887,19 @@ public abstract class Container {
         return new InventoryStackRequest.Slot(
             new FullContainerName(ContainerEnumName.CreatedOutputContainer, null), 50, requestId
         );
+    }
+
+    /** The highest amount of the item the slot can hold. */
+    private int capacity(final SlotRef target, final BedrockItem item) {
+        return Math.min(this.maxStackSize(item), target.container().slotLimit(target.slot()));
+    }
+
+    protected int slotLimit(final int slot) {
+        return Integer.MAX_VALUE;
+    }
+
+    protected boolean mayPlace(final int slot, final BedrockItem item) {
+        return true;
     }
 
     private int maxStackSize(final BedrockItem item) {
