@@ -62,6 +62,7 @@ import net.raphimc.viabedrock.protocol.data.generated.java.RegistryKeys;
 import net.raphimc.viabedrock.protocol.model.Position3f;
 import net.raphimc.viabedrock.protocol.rewriter.BlockEntityRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.BlockStateRewriter;
+import net.raphimc.viabedrock.protocol.rewriter.blockentity.ChestBlockEntityRewriter;
 import net.raphimc.viabedrock.protocol.types.BedrockTypes;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage.CustomBlockModel;
 import net.raphimc.viabedrock.protocol.util.BoundedDiagnosticLimiter;
@@ -265,6 +266,12 @@ public class ChunkTracker extends StoredObject {
         final int visible = visibleLayerBlockState(this.getBlockState(0, blockPosition),
             this.getBlockState(1, blockPosition), this.bedrockAirId());
         final BlockStateRewriter rewriter = this.user().get(BlockStateRewriter.class);
+        // Prediction resyncs and unchanged block updates bypass block entity translation.
+        // The palette only has a single chest, so resolve the pair for every position lookup.
+        final String tag = rewriter.tag(visible);
+        if (CustomBlockTags.CHEST.equals(tag) || CustomBlockTags.TRAPPED_CHEST.equals(tag)) {
+            return ChestBlockEntityRewriter.pairedState(javaState, this.getBlockEntity(blockPosition));
+        }
         final int doorOffset = rewriter.doorNeighborOffset(visible);
         return doorOffset != 0 ? this.connectDoor(rewriter, blockPosition, visible, doorOffset, javaState)
             : this.connectPlant(blockPosition, rewriter.verticalPlant(visible), javaState);
@@ -594,12 +601,12 @@ public class ChunkTracker extends StoredObject {
         palette.setIdAt(sectionX, sectionY, sectionZ, blockState);
         final String tag = blockStateRewriter.tag(blockState);
 
-        int remappedBlockState = this.getJavaBlockState(blockPosition);
-        if (!Objects.equals(prevTag, tag)) {
+        if (layer == 0 && !Objects.equals(prevTag, tag)) {
             this.getChunk(blockPosition.x() >> 4, blockPosition.z() >> 4).removeBlockEntityAt(blockPosition);
             entityTracker.removeItemFrame(blockPosition);
         }
 
+        int remappedBlockState = this.getJavaBlockState(blockPosition);
         if (prevBlockState != blockState || CustomBlockTags.BED.equals(tag)) {
             this.invalidateLightStates(blockPosition.x() >> 4, blockPosition.y() >> 4, blockPosition.z() >> 4);
             final int chunkX = blockPosition.x() >> 4;
@@ -611,7 +618,7 @@ public class ChunkTracker extends StoredObject {
             }
             this.invalidateNearbyLight(chunkX, chunkZ, sectionX, sectionZ);
 
-            if (BlockEntityRewriter.isBlockEntity(tag)) {
+            if (layer == 0 && BlockEntityRewriter.isBlockEntity(tag)) {
                 final BedrockBlockEntity bedrockBlockEntity = this.getBlockEntity(blockPosition);
                 BlockEntity javaBlockEntity = null;
                 if (bedrockBlockEntity != null) {
