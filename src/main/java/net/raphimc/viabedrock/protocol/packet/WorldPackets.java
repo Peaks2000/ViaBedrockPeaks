@@ -228,6 +228,7 @@ public final class WorldPackets {
             // delta for an existing handle, or no update at all on return.
             newEntityTracker.locatorBar().refreshAll(newEntityTracker);
             clientPlayer.markJavaDimensionRespawnSent();
+            clientPlayer.sendInteractionRanges();
             wrapper.cancel();
             clientPlayer.sendPlayerPositionPacketToClient(Relative.NONE);
             // Restore portal health, but don't reopen the death screen before ReadyToSpawn.

@@ -791,6 +791,24 @@ public class ClientPlayerEntity extends PlayerEntity {
         return 0.3D;
     }
 
+    public void sendInteractionRanges() {
+        final PacketWrapper packet = PacketWrapper.create(ClientboundPackets26_4.UPDATE_ATTRIBUTES, this.user);
+        writeInteractionRanges(packet, this.javaId, this.javaGameMode, BedrockProtocol.MAPPINGS.getJavaEntityAttributes());
+        packet.send(BedrockProtocol.class);
+    }
+
+    // Bedrock crosshair input reaches five blocks in both modes. Only Creative extends entity targeting.
+    static void writeInteractionRanges(final PacketWrapper packet, final int entityId, final GameMode gameMode, final Map<String, Integer> attributes) {
+        packet.write(Types.VAR_INT, entityId);
+        packet.write(Types.VAR_INT, 2);
+        packet.write(Types.VAR_INT, attributes.get(Attributes.BLOCK_INTERACTION_RANGE));
+        packet.write(Types.DOUBLE, 5D);
+        packet.write(Types.VAR_INT, 0); // modifier count
+        packet.write(Types.VAR_INT, attributes.get(Attributes.ENTITY_INTERACTION_RANGE));
+        packet.write(Types.DOUBLE, gameMode == GameMode.CREATIVE ? 5D : 3D);
+        packet.write(Types.VAR_INT, 0); // modifier count
+    }
+
     // Java relies on the server to synchronize this attribute when leggings change.
     public float syncSneakingSpeed(final InventoryTracker inventory) {
         final double speed = sneakingSpeed(inventory.getArmorContainer().getItem(2));

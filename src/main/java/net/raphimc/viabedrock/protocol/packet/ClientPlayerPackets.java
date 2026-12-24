@@ -82,6 +82,10 @@ public final class ClientPlayerPackets {
         wrapper.user().get(InventoryTracker.class).schedulePlayerInventoryResync();
     };
 
+    // Only the server can confirm a mode change. A Java CHANGE_GAME_MODE request is speculative.
+    private static final PacketHandler CLIENT_PLAYER_INTERACTION_RANGES = wrapper ->
+            wrapper.user().get(EntityTracker.class).getClientPlayer().sendInteractionRanges();
+
     private static final PacketHandler CLIENT_PLAYER_ABILITIES_UPDATE = wrapper -> {
         final ClientPlayerEntity clientPlayer = wrapper.user().get(EntityTracker.class).getClientPlayer();
         clientPlayer.setAbilities(clientPlayer.abilities());
@@ -94,6 +98,7 @@ public final class ClientPlayerPackets {
         PacketFactory.writeJavaSpawnInfo(respawn, chunks.getDimension(), clientPlayer.javaGameMode(), session.isFlatGenerator());
         respawn.write(Types.BYTE, (byte) (RespawnKeepFlag.ATTRIBUTE_MODIFIERS.getBit() | RespawnKeepFlag.ENTITY_DATA.getBit()));
         respawn.send(BedrockProtocol.class);
+        clientPlayer.sendInteractionRanges();
         clientPlayer.sendAttribute("minecraft:health");
         clientPlayer.setAbilities(clientPlayer.abilities());
         PacketFactory.sendJavaGameEvent(source.user(), GameEventType.LEVEL_CHUNKS_LOAD_START, 0F);
@@ -358,6 +363,7 @@ public final class ClientPlayerPackets {
                 });
                 handler(CLIENT_PLAYER_GAME_MODE_INFO_UPDATE);
                 handler(CLIENT_PLAYER_GAME_MODE_UPDATE);
+                handler(CLIENT_PLAYER_INTERACTION_RANGES);
                 handler(CLIENT_PLAYER_ABILITIES_UPDATE);
             }
         });
@@ -371,6 +377,7 @@ public final class ClientPlayerPackets {
                 });
                 handler(CLIENT_PLAYER_GAME_MODE_INFO_UPDATE);
                 handler(CLIENT_PLAYER_GAME_MODE_UPDATE);
+                handler(CLIENT_PLAYER_INTERACTION_RANGES);
                 handler(CLIENT_PLAYER_ABILITIES_UPDATE);
             }
         });
@@ -409,6 +416,7 @@ public final class ClientPlayerPackets {
                 wrapper.send(BedrockProtocol.class);
                 wrapper.cancel();
                 CLIENT_PLAYER_GAME_MODE_UPDATE.handle(wrapper);
+                clientPlayer.sendInteractionRanges();
                 CLIENT_PLAYER_ABILITIES_UPDATE.handle(wrapper);
             }
         });
