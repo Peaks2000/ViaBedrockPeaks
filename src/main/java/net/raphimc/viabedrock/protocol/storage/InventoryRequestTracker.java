@@ -99,6 +99,15 @@ public final class InventoryRequestTracker extends StoredObject {
         }
     }
 
+    /** Continues a change which needs several requests, ahead of anything queued after it. */
+    public void continueWhenIdle(final Runnable request) {
+        if (this.pendingRequests.isEmpty()) {
+            request.run();
+        } else {
+            this.queuedRequests.addFirst(new QueuedRequest(request, null));
+        }
+    }
+
     /** A close may follow requests already on the wire, but must not overtake unsent clicks. */
     public boolean deferClose(final Runnable close) {
         if (this.queuedRequests.isEmpty()) {

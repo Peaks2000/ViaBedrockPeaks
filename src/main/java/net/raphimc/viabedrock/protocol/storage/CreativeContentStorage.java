@@ -10,18 +10,26 @@
 package net.raphimc.viabedrock.protocol.storage;
 
 import com.viaversion.viaversion.api.connection.StoredObject;
+import com.viaversion.nbt.tag.Tag;
 import com.viaversion.viaversion.api.connection.UserConnection;
+import com.viaversion.viaversion.api.minecraft.data.StructuredData;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataContainer;
 import com.viaversion.viaversion.api.minecraft.data.StructuredDataKey;
 import com.viaversion.viaversion.api.minecraft.item.Item;
 import com.viaversion.viaversion.api.minecraft.item.data.Enchantments;
 import com.viaversion.viaversion.api.minecraft.item.data.FireworkExplosion;
 import com.viaversion.viaversion.api.minecraft.item.data.PotionContents;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
+import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
 import net.raphimc.viabedrock.protocol.model.BedrockItem;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** Caches the server-advertised creative items and their network IDs. */
@@ -52,7 +60,21 @@ public final class CreativeContentStorage extends StoredObject {
      * so treating that echo as a new creative item would replace the gear with a plain copy.
      */
     public static boolean isEnchantedEcho(final Item tracked, final Item requested) {
-        if (tracked.isEmpty() || requested.isEmpty() || tracked.identifier() != requested.identifier() || tracked.amount() != requested.amount()) {
+        return isSameEnchantedItem(tracked, requested) && tracked.amount() == requested.amount();
+    }
+
+    /**
+     * Whether Java means the tracked item, in any amount. ViaVersion's component container only has identity equality,
+     * so compare what Java can see of both items.
+     */
+    public static boolean isSameItem(final Item tracked, final Item requested) {
+        return isSameEnchantedItem(tracked, requested)
+            || !tracked.isEmpty() && !requested.isEmpty() && tracked.identifier() == requested.identifier()
+            && visibleComponents(tracked.dataContainer()).equals(visibleComponents(requested.dataContainer()));
+    }
+
+    private static boolean isSameEnchantedItem(final Item tracked, final Item requested) {
+        if (tracked.isEmpty() || requested.isEmpty() || tracked.identifier() != requested.identifier()) {
             return false;
         }
         final var before = tracked.dataContainer();
@@ -62,6 +84,41 @@ public final class CreativeContentStorage extends StoredObject {
         return enchantments != null && echoed != null && enchantments.size() > 0
             && enchantments.enchantments().equals(echoed.enchantments())
             && damage(before) == damage(after);
+    }
+
+    private static Map<String, Object> visibleComponents(final StructuredDataContainer data) {
+        final Map<String, Object> components = new HashMap<>();
+        for (StructuredData<?> component : data.data().values()) {
+            final Object value = component.isEmpty() ? null : component.value();
+            if (component.key() == StructuredDataKey.DAMAGE && damage(data) == 0
+                || value instanceof Enchantments enchantments && enchantments.size() == 0) {
+                continue;
+            }
+            components.put(component.key().identifier(), value == null ? "" : comparable(component.key(), value));
+        }
+        return components;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> Object comparable(final StructuredDataKey<T> key, final Object value) {
+        // Java encodes the same text in its own way
+        if (value instanceof Tag text) {
+            return text(text);
+        }
+        if (value instanceof Tag[] lines) {
+            return Arrays.stream(lines).map(CreativeContentStorage::text).toList();
+        }
+        final ByteBuf buffer = Unpooled.buffer();
+        try {
+            key.type().write(buffer, (T) value);
+            return ByteBufUtil.hexDump(buffer);
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private static String text(final Tag tag) {
+        return ProtocolConstants.JAVA_TEXT_COMPONENT_SERIALIZER.deserializeNbtTree(tag).asUnformattedString();
     }
 
     // Bedrock items record zero damage, which Java leaves out when it sends an item back

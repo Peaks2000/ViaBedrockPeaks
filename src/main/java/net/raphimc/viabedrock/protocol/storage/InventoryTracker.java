@@ -72,6 +72,7 @@ public class InventoryTracker extends StoredObject {
     private Consumer<InventoryContainer> openingClose;
 
     private final AuthoritativePickupTracker authoritativePickups = new AuthoritativePickupTracker();
+    private final CreativeMoveTracker creativeMoves = new CreativeMoveTracker();
     private final InventoryContainer inventoryContainer = new InventoryContainer(this.user());
     private final OffhandContainer offhandContainer = new OffhandContainer(this.user());
     private final ArmorContainer armorContainer = new ArmorContainer(this.user());
@@ -242,6 +243,10 @@ public class InventoryTracker extends StoredObject {
 
     public AuthoritativePickupTracker authoritativePickups() {
         return this.authoritativePickups;
+    }
+
+    public CreativeMoveTracker creativeMoves() {
+        return this.creativeMoves;
     }
 
     public void schedulePlayerPickupRefresh() {

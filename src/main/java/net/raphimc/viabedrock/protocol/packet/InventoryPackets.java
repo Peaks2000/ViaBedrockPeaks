@@ -18,6 +18,7 @@
 package net.raphimc.viabedrock.protocol.packet;
 
 import com.viaversion.viaversion.api.minecraft.item.Item;
+import com.viaversion.viaversion.api.minecraft.item.StructuredItem;
 import com.viaversion.nbt.tag.CompoundTag;
 import com.viaversion.nbt.tag.IntTag;
 import com.viaversion.nbt.tag.ListTag;
@@ -961,26 +962,14 @@ public final class InventoryPackets {
             wrapper.cancel();
             final short slot = wrapper.read(Types.SHORT); // slot
             final Item item = wrapper.read(VersionedTypes.V26_4.lengthPrefixedItem).copy(); // item
-            final UserConnection user = wrapper.user();
-            final InventoryTracker tracker = user.get(InventoryTracker.class);
-            // Java opens creative locally. Bedrock rejects CraftCreative until it has opened
-            // the player inventory. Keep each click in order, including a rapid hotbar fill.
-            final InventoryRequestTracker requests = user.get(InventoryRequestTracker.class);
-            if (!tracker.isAnyScreenOpen() && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.CREATIVE) {
-                final InventoryTracker.OpeningClick pending = tracker.queueCreativeClick(opened ->
-                    requests.executeWhenIdle(() -> {
-                        if (tracker.getCurrentContainer() == opened) {
-                            handleCreativeSlot(user, slot, item);
-                        }
-                    }));
-                if (pending == InventoryTracker.OpeningClick.OPEN) {
-                    PacketFactory.sendBedrockOpenInventory(user);
-                } else if (pending == InventoryTracker.OpeningClick.RESYNC) {
-                    PacketFactory.sendJavaContainerSetContent(user, tracker.getInventoryContainer());
-                }
-            } else {
-                requests.executeWhenIdle(() -> handleCreativeSlot(user, slot, item));
+            final InventoryTracker tracker = wrapper.user().get(InventoryTracker.class);
+            final CreativeMoveTracker.Slot target = creativeSlot(tracker, slot);
+            if (target == null && slot != -1 || !item.isEmpty() && (item.amount() < 1 || item.amount() > 64)) {
+                PacketFactory.sendJavaContainerSetContent(wrapper.user(), tracker.getInventoryContainer());
+                return;
             }
+            // The end of Java's tick shows whether an item was moved, swapped or created.
+            tracker.creativeMoves().queue(new CreativeMoveTracker.Change(target, item));
         });
         protocol.registerServerbound(ServerboundPackets26_3.CUSTOM_CLICK_ACTION, ServerboundBedrockPackets.MODAL_FORM_RESPONSE, wrapper -> {
             final String id = wrapper.read(Types.STRING); // id
@@ -1050,10 +1039,16 @@ public final class InventoryPackets {
                     final byte containerId = wrapper.get(Types.BYTE, 0);
                     final Container container = inventoryTracker.getContainerServerbound(containerId);
                     final UserConnection user = wrapper.user();
+                    if (containerId == ContainerID.CONTAINER_ID_INVENTORY.getValue()) {
+                        flushCreativeSlots(user);
+                    }
                     if (container == null && containerId == ContainerID.CONTAINER_ID_INVENTORY.getValue()
                         && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.CREATIVE
                         && inventoryTracker.deferOpeningClose(opened -> user.get(InventoryRequestTracker.class)
-                            .executeWhenIdle(() -> closeIfCurrent(user, inventoryTracker, opened)))) {
+                            .executeWhenIdle(() -> {
+                                discardHeldCreativeItems(user);
+                                closeIfCurrent(user, inventoryTracker, opened);
+                            }))) {
                         wrapper.cancel();
                         return;
                     }
@@ -1074,6 +1069,9 @@ public final class InventoryPackets {
                         return;
                     }
 
+                    if (container instanceof InventoryContainer) {
+                        user.get(InventoryRequestTracker.class).executeWhenIdle(() -> discardHeldCreativeItems(user));
+                    }
                     if (user.get(InventoryRequestTracker.class).deferClose(() -> closeIfCurrent(user, inventoryTracker, container))) {
                         wrapper.cancel();
                         return;
@@ -1148,18 +1146,18 @@ public final class InventoryPackets {
         }
     }
 
-    private static CreativeSlot creativeSlot(final InventoryTracker inventoryTracker, final short javaSlot) {
+    private static CreativeMoveTracker.Slot creativeSlot(final InventoryTracker inventoryTracker, final short javaSlot) {
         if (javaSlot >= 1 && javaSlot <= 4) {
-            return new CreativeSlot(inventoryTracker.getHudContainer(), javaSlot + 27);
+            return new CreativeMoveTracker.Slot(inventoryTracker.getHudContainer(), javaSlot + 27);
         }
         if (javaSlot >= 5 && javaSlot <= 8) {
-            return new CreativeSlot(inventoryTracker.getArmorContainer(), javaSlot - 5);
+            return new CreativeMoveTracker.Slot(inventoryTracker.getArmorContainer(), javaSlot - 5);
         }
         if (javaSlot >= 9 && javaSlot <= 44) {
-            return new CreativeSlot(inventoryTracker.getInventoryContainer(), inventoryTracker.getInventoryContainer().bedrockSlot(javaSlot));
+            return new CreativeMoveTracker.Slot(inventoryTracker.getInventoryContainer(), inventoryTracker.getInventoryContainer().bedrockSlot(javaSlot));
         }
         if (javaSlot == 45) {
-            return new CreativeSlot(inventoryTracker.getOffhandContainer(), 0);
+            return new CreativeMoveTracker.Slot(inventoryTracker.getOffhandContainer(), 0);
         }
         return null;
     }
@@ -1250,25 +1248,197 @@ public final class InventoryPackets {
         }
     }
 
-    private static void handleCreativeSlot(final UserConnection user, final short slot, final Item item) {
-        final InventoryTracker inventoryTracker = user.get(InventoryTracker.class);
-        if (inventoryTracker.getPendingCloseContainer() != null
+    /** Applies the creative slot changes of one Java tick. */
+    static void flushCreativeSlots(final UserConnection user) {
+        final InventoryTracker tracker = user.get(InventoryTracker.class);
+        final List<CreativeMoveTracker.Change> changes = tracker.creativeMoves().takeChanges();
+        if (changes.isEmpty()) {
+            return;
+        }
+        // Java opens creative locally. Bedrock rejects CraftCreative until it has opened
+        // the player inventory. Keep each click in order, including a rapid hotbar fill.
+        final InventoryRequestTracker requests = user.get(InventoryRequestTracker.class);
+        if (!tracker.isAnyScreenOpen() && user.get(EntityTracker.class).getClientPlayer().javaGameMode() == GameMode.CREATIVE) {
+            final InventoryTracker.OpeningClick pending = tracker.queueCreativeClick(opened ->
+                requests.executeWhenIdle(() -> {
+                    if (tracker.getCurrentContainer() == opened) {
+                        applyCreativeChanges(user, changes);
+                    }
+                }));
+            if (pending == InventoryTracker.OpeningClick.OPEN) {
+                PacketFactory.sendBedrockOpenInventory(user);
+            } else if (pending == InventoryTracker.OpeningClick.RESYNC) {
+                PacketFactory.sendJavaContainerSetContent(user, tracker.getInventoryContainer());
+            }
+        } else {
+            requests.executeWhenIdle(() -> applyCreativeChanges(user, changes));
+        }
+    }
+
+    private static void applyCreativeChanges(final UserConnection user, final List<CreativeMoveTracker.Change> changes) {
+        final InventoryTracker tracker = user.get(InventoryTracker.class);
+        tracker.creativeMoves().prune();
+        if (changes.isEmpty()) {
+            return;
+        }
+        if (tracker.getPendingCloseContainer() != null
             || user.get(EntityTracker.class).getClientPlayer().javaGameMode() != GameMode.CREATIVE) {
-            PacketFactory.sendJavaContainerSetContent(user, inventoryTracker.getInventoryContainer());
+            tracker.creativeMoves().clear();
+            PacketFactory.sendJavaContainerSetContent(user, tracker.getInventoryContainer());
             return;
         }
 
-        final CreativeSlot target = creativeSlot(inventoryTracker, slot);
+        // Move existing items first. Java may already report their old slot as empty or overwritten.
+        CreativeMoveTracker.Change next = changes.get(0);
+        CreativeSource source = null;
+        for (CreativeMoveTracker.Change change : changes) {
+            source = findCreativeSource(user, change, changes);
+            if (source != null) {
+                next = change;
+                break;
+            }
+        }
+        changes.remove(next);
+        if (source != null) {
+            moveCreativeItem(user, source, next, changes);
+        } else {
+            handleCreativeSlot(user, next.slot(), next.item());
+        }
+        user.get(InventoryRequestTracker.class).continueWhenIdle(() -> applyCreativeChanges(user, changes));
+    }
+
+    /** Finds the existing item which Java wants in another slot, if the creative catalog cannot recreate it. */
+    private static CreativeSource findCreativeSource(final UserConnection user, final CreativeMoveTracker.Change change,
+                                                     final List<CreativeMoveTracker.Change> changes) {
+        if (change.item().isEmpty()) {
+            return null;
+        }
+        int needed = change.item().amount();
+        if (change.slot() != null && CreativeContentStorage.isSameItem(change.slot().javaItem(), change.item())) {
+            needed -= change.slot().item().amount();
+        }
+        if (needed <= 0) {
+            return null;
+        }
+
+        for (CreativeMoveTracker.Held held : user.get(InventoryTracker.class).creativeMoves().held()) {
+            if (!held.slot().equals(change.slot()) && held.available() >= needed
+                && CreativeContentStorage.isSameItem(held.slot().javaItem(), change.item())) {
+                return new CreativeSource(held.slot(), needed);
+            }
+        }
+        for (CreativeMoveTracker.Change other : changes) {
+            final CreativeMoveTracker.Slot slot = other.slot();
+            if (slot == null || slot.equals(change.slot()) || !CreativeContentStorage.isSameItem(slot.javaItem(), change.item())) {
+                continue;
+            }
+            final int kept = CreativeContentStorage.isSameItem(slot.javaItem(), other.item()) ? other.item().amount() : 0;
+            if (slot.item().amount() - kept >= needed && !isCreativeCatalogItem(user, slot)) {
+                return new CreativeSource(slot, needed);
+            }
+        }
+        return null;
+    }
+
+    private static boolean isCreativeCatalogItem(final UserConnection user, final CreativeMoveTracker.Slot slot) {
+        final CreativeContentStorage.CreativeItem creativeItem = user.get(CreativeContentStorage.class).find(slot.javaItem());
+        return creativeItem != null && !slot.item().isDifferent(creativeItem.bedrockItem());
+    }
+
+    private static void moveCreativeItem(final UserConnection user, final CreativeSource source, final CreativeMoveTracker.Change change,
+                                         final List<CreativeMoveTracker.Change> changes) {
+        final CreativeMoveTracker.Slot from = source.slot();
+        final CreativeMoveTracker.Slot target = change.slot();
+        final BedrockItem moved = from.item();
+        final Map<Container, BedrockItem[]> snapshots = new IdentityHashMap<>();
+        final boolean sent = user.get(InventoryRequestTracker.class).send(requestId -> {
+            snapshots.put(from.container(), from.container().getItems());
+            final InventoryStackRequest.Slot fromSlot = requestSlot(from.container(), from.slot(), moved);
+            final BedrockItem remaining = moved.amount() > source.amount() ? moved.copy() : BedrockItem.empty();
+            if (!remaining.isEmpty()) {
+                remaining.setAmount(moved.amount() - source.amount());
+                remaining.setNetId(requestId);
+            }
+            if (target == null) {
+                from.container().setPredictedItem(from.slot(), remaining);
+                return List.of(new InventoryStackRequest.Drop(source.amount(), fromSlot, false));
+            }
+
+            snapshots.computeIfAbsent(target.container(), Container::getItems);
+            final BedrockItem existing = target.item();
+            final BedrockItem placed = moved.copy();
+            placed.setAmount(change.item().amount());
+            placed.setNetId(requestId);
+            final List<InventoryStackRequest.Action> actions = new ArrayList<>();
+            if (existing.isEmpty() || !existing.isDifferent(moved)) {
+                actions.add(new InventoryStackRequest.Place(source.amount(), fromSlot, requestSlot(target.container(), target.slot(), existing)));
+                from.container().setPredictedItem(from.slot(), remaining);
+            } else if (remaining.isEmpty()) {
+                actions.add(new InventoryStackRequest.Swap(fromSlot, requestSlot(target.container(), target.slot(), existing)));
+                final BedrockItem displaced = existing.copy();
+                displaced.setNetId(requestId);
+                from.container().setPredictedItem(from.slot(), displaced);
+                if (changes.stream().noneMatch(other -> from.equals(other.slot()))) {
+                    // Java now carries the displaced item, and shows its new Bedrock slot as empty.
+                    changes.add(0, new CreativeMoveTracker.Change(from, StructuredItem.empty()));
+                }
+            } else {
+                actions.add(new InventoryStackRequest.Destroy(existing.amount(), requestSlot(target.container(), target.slot(), existing)));
+                actions.add(new InventoryStackRequest.Place(source.amount(), fromSlot, requestSlot(target.container(), target.slot(), BedrockItem.empty())));
+                from.container().setPredictedItem(from.slot(), remaining);
+            }
+            target.container().setPredictedItem(target.slot(), placed);
+            return actions;
+        }, snapshots, true, from.container() == user.get(InventoryTracker.class).getHudContainer() ? change.item() : StructuredItem.empty());
+        // A rejected move puts the item back into its old slot, so Java must not keep a second one on its cursor.
+        if (sent && target != null) {
+            user.get(InventoryTracker.class).creativeMoves().release(target);
+        }
+    }
+
+    /** Java deletes the item on its cursor when the creative screen closes, without telling the server. */
+    private static void discardHeldCreativeItems(final UserConnection user) {
+        final CreativeMoveTracker moves = user.get(InventoryTracker.class).creativeMoves();
+        moves.prune();
+        final List<CreativeMoveTracker.Held> discarded = moves.held();
+        moves.clear();
+        if (discarded.isEmpty() || user.get(EntityTracker.class).getClientPlayer().javaGameMode() != GameMode.CREATIVE) {
+            return;
+        }
+
+        final Map<Container, BedrockItem[]> snapshots = new IdentityHashMap<>();
+        user.get(InventoryRequestTracker.class).send(requestId -> {
+            final List<InventoryStackRequest.Action> actions = new ArrayList<>();
+            for (CreativeMoveTracker.Held held : discarded) {
+                final Container container = held.slot().container();
+                snapshots.computeIfAbsent(container, Container::getItems);
+                final BedrockItem item = held.slot().item();
+                actions.add(new InventoryStackRequest.Destroy(held.available(), requestSlot(container, held.slot().slot(), item)));
+                final BedrockItem remaining = held.keep() > 0 ? item.copy() : BedrockItem.empty();
+                if (held.keep() > 0) {
+                    remaining.setAmount(held.keep());
+                    remaining.setNetId(requestId);
+                }
+                container.setPredictedItem(held.slot().slot(), remaining);
+            }
+            return actions;
+        }, snapshots, true);
+    }
+
+    private static void handleCreativeSlot(final UserConnection user, final CreativeMoveTracker.Slot target, final Item item) {
+        final InventoryTracker inventoryTracker = user.get(InventoryTracker.class);
+        final CreativeMoveTracker moves = inventoryTracker.creativeMoves();
         if (item.isEmpty()) {
             if (target == null) {
-                if (slot != -1) {
-                    PacketFactory.sendJavaContainerSetContent(user, inventoryTracker.getInventoryContainer());
-                }
                 return;
             }
 
-            final BedrockItem existingItem = target.container().getItem(target.slot());
+            final BedrockItem existingItem = target.item();
             if (existingItem.isEmpty()) {
+                return;
+            }
+            if (!isCreativeCatalogItem(user, target)) {
+                moves.hold(target, 0);
                 return;
             }
 
@@ -1286,16 +1456,19 @@ public final class InventoryPackets {
             return;
         }
 
-        if (item.amount() < 1 || item.amount() > 64 || (target == null && slot != -1)) {
-            PacketFactory.sendJavaContainerSetContent(user, inventoryTracker.getInventoryContainer());
-            return;
-        }
-
-        // Entering creative can make Java echo every existing inventory slot. Sending those
-        // no-op updates to Bedrock creates needless predictions and stale client request IDs.
-        if (target != null && (target.container().getJavaItem(target.slot()).equals(item)
-            || CreativeContentStorage.isEnchantedEcho(target.container().getJavaItem(target.slot()), item))) {
-            return;
+        if (target != null) {
+            // Entering creative can make Java echo every existing inventory slot. Sending those
+            // no-op updates to Bedrock creates needless predictions and stale client request IDs.
+            final boolean sameItem = CreativeContentStorage.isSameItem(target.javaItem(), item);
+            if (sameItem && target.item().amount() == item.amount()) {
+                moves.release(target);
+                return;
+            }
+            // Java took part of the stack onto its cursor.
+            if (sameItem && target.item().amount() > item.amount() && !isCreativeCatalogItem(user, target)) {
+                moves.hold(target, item.amount());
+                return;
+            }
         }
 
         final CreativeContentStorage.CreativeItem creativeItem = user.get(CreativeContentStorage.class).find(item);
@@ -1303,11 +1476,15 @@ public final class InventoryPackets {
             PacketFactory.sendJavaContainerSetContent(user, inventoryTracker.getInventoryContainer());
             return;
         }
-        if (target != null && isCreativeInventoryEcho(
-            target.container().getItem(target.slot()), creativeItem.bedrockItem())) {
+        if (target != null && isCreativeInventoryEcho(target.item(), creativeItem.bedrockItem())) {
+            moves.release(target);
             return;
         }
 
+        final CreativeMoveTracker.Slot cursor = new CreativeMoveTracker.Slot(inventoryTracker.getHudContainer(), 0);
+        // Java can carry the replaced item away. Keep the real one on Bedrock's cursor, which offhand requests need themselves.
+        final boolean keepReplaced = target != null && !target.item().isEmpty() && !isCreativeCatalogItem(user, target)
+            && target.container() != inventoryTracker.getOffhandContainer() && (cursor.item().isEmpty() || moves.isHeld(cursor));
         final Map<Container, BedrockItem[]> snapshots = new IdentityHashMap<>();
         final boolean sent = user.get(InventoryRequestTracker.class).send(requestId -> {
             final BedrockItem output = creativeItem.bedrockItem();
@@ -1324,8 +1501,19 @@ public final class InventoryPackets {
             }
 
             snapshots.put(target.container(), target.container().getItems());
-            final BedrockItem existingItem = target.container().getItem(target.slot());
-            if (!existingItem.isEmpty()) {
+            final BedrockItem existingItem = target.item();
+            if (keepReplaced) {
+                snapshots.computeIfAbsent(cursor.container(), Container::getItems);
+                if (!cursor.item().isEmpty()) {
+                    actions.add(new InventoryStackRequest.Destroy(cursor.item().amount(), requestSlot(cursor.container(), 0, cursor.item())));
+                }
+                actions.add(new InventoryStackRequest.Take(
+                    existingItem.amount(), requestSlot(target.container(), target.slot(), existingItem), requestSlot(cursor.container(), 0, BedrockItem.empty())
+                ));
+                final BedrockItem replaced = existingItem.copy();
+                replaced.setNetId(requestId);
+                cursor.container().setPredictedItem(0, replaced);
+            } else if (!existingItem.isEmpty()) {
                 actions.add(new InventoryStackRequest.Destroy(
                     existingItem.amount(), requestSlot(target.container(), target.slot(), existingItem)
                 ));
@@ -1333,11 +1521,11 @@ public final class InventoryPackets {
             // Destroy leaves an empty destination. Its authoritative stack ID is therefore 0,
             // not the ID of the item which was just removed.
             if (target.container() == inventoryTracker.getOffhandContainer()) {
-                final InventoryStackRequest.Slot cursor = requestSlot(inventoryTracker.getHudContainer(), 0, BedrockItem.empty());
-                actions.add(new InventoryStackRequest.Take(output.amount(), createdOutput, cursor));
+                final InventoryStackRequest.Slot cursorSlot = requestSlot(cursor.container(), 0, BedrockItem.empty());
+                actions.add(new InventoryStackRequest.Take(output.amount(), createdOutput, cursorSlot));
                 actions.add(new InventoryStackRequest.Place(
                     output.amount(),
-                    new InventoryStackRequest.Slot(cursor.container(), cursor.slot(), requestId),
+                    new InventoryStackRequest.Slot(cursorSlot.container(), cursorSlot.slot(), requestId),
                     requestSlot(target.container(), target.slot(), BedrockItem.empty())
                 ));
             } else {
@@ -1353,6 +1541,17 @@ public final class InventoryPackets {
         }, snapshots, true, target != null ? item : null);
         if (!sent) {
             PacketFactory.sendJavaContainerSetContent(user, inventoryTracker.getInventoryContainer());
+            return;
+        }
+        if (target != null) {
+            moves.release(target);
+            if (keepReplaced) {
+                moves.hold(cursor, 0);
+            }
+            if (!CreativeContentStorage.isSameItem(target.javaItem(), item)) {
+                // Bedrock cannot duplicate this item. Show the plain copy which it created instead.
+                PacketFactory.sendJavaContainerSetSlot(user, target.container(), target.slot());
+            }
         }
     }
 
@@ -1376,10 +1575,10 @@ public final class InventoryPackets {
     private InventoryPackets() {
     }
 
-    private record StackResponseCorrection(FullContainerName containerName, int slot, int amount, Integer stackNetworkId) {
+    private record CreativeSource(CreativeMoveTracker.Slot slot, int amount) {
     }
 
-    private record CreativeSlot(Container container, int slot) {
+    private record StackResponseCorrection(FullContainerName containerName, int slot, int amount, Integer stackNetworkId) {
     }
 
 }

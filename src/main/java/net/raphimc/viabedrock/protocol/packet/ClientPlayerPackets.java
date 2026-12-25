@@ -699,6 +699,7 @@ public final class ClientPlayerPackets {
             wrapper.user().get(EntityTracker.class).getClientPlayer().updateVehicleMovement(position, yaw, pitch, onGround);
         });
         protocol.registerServerbound(ServerboundPackets26_3.CLIENT_TICK_END, ServerboundBedrockPackets.PLAYER_AUTH_INPUT, wrapper -> {
+            InventoryPackets.flushCreativeSlots(wrapper.user());
             final ClientPlayerEntity clientPlayer = wrapper.user().get(EntityTracker.class).getClientPlayer();
             final Position3f prevPosition = clientPlayer.prevPosition();
             final boolean prevOnGround = clientPlayer.prevOnGround();
