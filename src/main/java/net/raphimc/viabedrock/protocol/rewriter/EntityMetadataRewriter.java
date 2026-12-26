@@ -385,6 +385,16 @@ public final class EntityMetadataRewriter {
                     }
                 }
             }
+            case CUSTOM_DISPLAY -> {
+                // Fireworks use slot 18 for the boosted player's unique ID. A free rocket carries -1.
+                if (!entity.javaType().is(EntityTypes26_4.FIREWORK_ROCKET) || !(entityData.getValue() instanceof Long targetId)) {
+                    return false;
+                }
+                final Entity target = targetId == -1L ? null : entityTracker.getEntityByUid(targetId);
+                final Integer javaId = target != null && target.javaType().is(EntityTypes26_4.PLAYER) ? target.javaId() : null;
+                javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.ATTACHED_TO_TARGET),
+                    VersionedTypes.V26_4.entityDataTypes().optionalVarIntType, javaId));
+            }
             case OWNER -> {
                 // Projectiles also carry OWNER, but Java only uses this metadata for tameable mobs.
                 if (!entity.javaType().isOrHasParent(EntityTypes26_4.TAMABLE_ANIMAL)) {
