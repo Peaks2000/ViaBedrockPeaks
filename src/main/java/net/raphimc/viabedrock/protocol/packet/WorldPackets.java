@@ -314,6 +314,7 @@ public final class WorldPackets {
                                 section.addPalette(PaletteType.BIOMES, biomeData.copy());
                             }
                         } else {
+                            // Biomes cover the dimension height, independently of the block section count.
                             for (int i = 0; i < sections.length; i++) {
                                 BedrockDataPalette biomePalette = BedrockTypes.RUNTIME_DATA_PALETTE.read(dataBuf); // biome palette
                                 if (biomePalette == null) {
@@ -326,7 +327,8 @@ public final class WorldPackets {
                             }
                         }
 
-                        dataBuf.skipBytes(1); // border blocks
+                        // Border blocks: an unsigned column count, then one packed X/Z byte per column.
+                        dataBuf.skipBytes(dataBuf.readUnsignedByte()); // border block columns
                         while (dataBuf.isReadable()) {
                             final Tag tag = BedrockTypes.NETWORK_TAG.read(dataBuf); // block entity tag
                             if (tag instanceof CompoundTag) { // Ignore non-compound tags
