@@ -19,15 +19,16 @@ package net.raphimc.viabedrock.protocol.rewriter.resourcepack;
 
 import com.viaversion.viaversion.api.minecraft.item.data.ItemModel;
 import com.viaversion.viaversion.util.Key;
+import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
+import net.pistonmaster.cubeconverter.data.bedrock.controller.ModelBindings;
+import net.pistonmaster.cubeconverter.model.impl.bedrock.BedrockGeometryModel;
+import net.pistonmaster.cubeconverter.model.impl.java.JavaItemModel;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.resourcepack.ResourcePack;
 import net.raphimc.viabedrock.api.resourcepack.content.Content;
 import net.raphimc.viabedrock.api.resourcepack.definition.EntityDefinitions;
 import net.raphimc.viabedrock.api.util.StringUtil;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
-import org.cube.converter.converter.enums.RotationType;
-import org.cube.converter.model.impl.bedrock.BedrockGeometryModel;
-import org.cube.converter.model.impl.java.JavaItemModel;
 
 import java.util.Map;
 import java.util.function.Consumer;
@@ -86,16 +87,16 @@ public class CustomEntityResourceRewriter extends ItemModelResourceRewriter {
         final ItemModelContent content = new ItemModelContent(key);
         try {
             final String texture = this.getJavaTexturePath("legacy/" + identifier);
-            final JavaItemModel model = geometry.toJavaItemModel("viabedrock:" + texture, RotationType.POST_1_21_11);
-            final var json = model.compile();
+            final JavaItemModel model = geometry.toJavaItemModel("viabedrock:" + texture, ItemExportOptions.MODERN);
+            final var json = model.toJson();
             if (!json.has("elements") || json.getAsJsonArray("elements").isEmpty()
-                || !Float.isFinite(model.getScale()) || model.getScale() <= 0F) {
+                || !Float.isFinite(model.scale()) || model.scale() <= 0F) {
                 return new ItemModelContent(key);
             }
             content.putPngImage("assets/viabedrock/textures/" + texture + ".png", image);
             content.putModel(LEGACY_MODEL_VARIANT, json);
             content.generateItemDefinition();
-            storage.getConverterData().put(key, new LegacyEntityModel(getItemModel(key), model.getScale()));
+            storage.getConverterData().put(key, new LegacyEntityModel(getItemModel(key), model.scale()));
         } catch (final RuntimeException e) {
             ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Failed to convert legacy model for " + identifier, e);
             return new ItemModelContent(key);
@@ -116,7 +117,8 @@ public class CustomEntityResourceRewriter extends ItemModelResourceRewriter {
 
     private Content handleEntityDefinition(final ResourcePackStorage resourcePackStorage, final EntityDefinitions.EntityDefinition entityDefinition) {
         final ItemModelContent javaContent = new ItemModelContent(entityDefinition.identifier());
-        for (String bedrockPath : entityDefinition.entityData().getTextures().values()) {
+        final var resources = entityDefinition.entityData().resources();
+        for (String bedrockPath : resources.textures().values()) {
             for (ResourcePack pack : resourcePackStorage.getPackStackTopToBottom()) {
                 final Content.LazyImage texture = pack.content().getShortnameImage(bedrockPath);
                 if (texture != null) {
@@ -125,22 +127,17 @@ public class CustomEntityResourceRewriter extends ItemModelResourceRewriter {
                 }
             }
         }
-        final var data = entityDefinition.entityData();
-        final var pairs = EntityModelPairs.selector(data.getGeometries(), data.getTextures(), data.getControllers().stream()
-                .map(controller -> resourcePackStorage.getRenderControllers().get(controller.identifier())).toList());
-        for (Map.Entry<String, String> modelEntry : entityDefinition.entityData().getGeometries().entrySet()) {
-            final BedrockGeometryModel bedrockGeometry = resourcePackStorage.getModels().entityModels().get(modelEntry.getValue());
-            if (bedrockGeometry != null) {
-                for (Map.Entry<String, String> textureEntry : entityDefinition.entityData().getTextures().entrySet()) {
-                    if (!pairs.test(modelEntry.getKey(), textureEntry.getKey())) {
-                        continue;
-                    }
-                    final String modelKey = modelEntry.getKey() + "_" + textureEntry.getKey();
-                    final JavaItemModel itemModelData = bedrockGeometry.toJavaItemModel("viabedrock:" + this.getJavaTexturePath(textureEntry.getValue()), RotationType.POST_1_21_11);
-                    javaContent.putModel(modelKey, itemModelData.compile());
-                    resourcePackStorage.getConverterData().put("ce_" + entityDefinition.identifier() + '_' + modelKey + "_scale", itemModelData.getScale());
-                }
+        for (ModelBindings.Binding binding : ModelBindings.collect(entityDefinition.entityData(), resourcePackStorage.getRenderControllers()::get)) {
+            final BedrockGeometryModel geometry = resourcePackStorage.getModels().getEntityModel(resources.geometries().get(binding.geometry()));
+            if (geometry == null) {
+                continue;
             }
+
+            final String modelKey = binding.geometry() + "_" + binding.texture();
+            final String texture = resources.textures().get(binding.texture());
+            final JavaItemModel itemModel = geometry.toJavaItemModel("viabedrock:" + this.getJavaTexturePath(texture), ItemExportOptions.MODERN);
+            javaContent.putModel(modelKey, itemModel.toJson());
+            resourcePackStorage.getConverterData().put("ce_" + entityDefinition.identifier() + '_' + modelKey + "_scale", itemModel.scale());
         }
         javaContent.generateItemDefinition();
         return javaContent;

@@ -307,5 +307,15 @@
   "GreenFlame": "minecraft:copper_fire_flame",
   "PauseMobGrowth": "minecraft:pause_mob_growth",
   "ResetMobGrowth": "minecraft:reset_mob_growth",
-  "SulfurCube": "minecraft:sulfur_cube_goo"
+  "SulfurCube": "minecraft:sulfur_cube_goo",
+  "IceBallBreak": {
+    "particle": "minecraft:item",
+    "count": 1,
+    "arguments": [
+      {
+        "type": "item_stack",
+        "value": "minecraft:ice_ball"
+      }
+    ]
+  }
 }

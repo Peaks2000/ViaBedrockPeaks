@@ -87,7 +87,7 @@ public final class ResourcePackPackets {
                 }
                 wrapper.user().put(new ResourcePackLoadStateTracker(wrapper.user(), infos));
 
-                if (infos.length > 0 && ViaBedrock.getConfig().shouldTranslateResourcePacks() && wrapper.user().getProtocolInfo().protocolVersion().newerThanOrEqualTo(ProtocolConstants.JAVA_VERSION)) {
+                if (infos.length > 0 && ViaBedrock.getConfig().shouldTranslateResourcePacks() && wrapper.user().getProtocolInfo().protocolVersion().newerThanOrEqualTo(ProtocolConstants.MINIMUM_PACK_CLIENT)) {
                     final UUID httpToken = UUID.randomUUID();
                     ViaBedrock.getResourcePackServer().addConnection(httpToken, wrapper.user());
 

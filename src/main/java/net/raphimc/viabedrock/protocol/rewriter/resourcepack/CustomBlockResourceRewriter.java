@@ -11,6 +11,14 @@ import com.viaversion.viaversion.api.minecraft.item.data.ItemModel;
 import com.viaversion.viaversion.libs.gson.JsonArray;
 import com.viaversion.viaversion.libs.gson.JsonObject;
 import com.viaversion.viaversion.util.Key;
+import net.pistonmaster.cubeconverter.converter.ItemExportOptions;
+import net.pistonmaster.cubeconverter.molang.MoLangEngine;
+import net.pistonmaster.cubeconverter.molang.parser.ast.Expression;
+import net.pistonmaster.cubeconverter.molang.runtime.Scope;
+import net.pistonmaster.cubeconverter.molang.runtime.value.Function;
+import net.pistonmaster.cubeconverter.molang.runtime.value.MutableObjectBinding;
+import net.pistonmaster.cubeconverter.molang.runtime.value.Value;
+import net.pistonmaster.cubeconverter.util.element.Direction;
 import net.raphimc.viabedrock.ViaBedrock;
 import net.raphimc.viabedrock.api.model.BedrockBlockState;
 import net.raphimc.viabedrock.api.model.BlockState;
@@ -19,7 +27,6 @@ import net.raphimc.viabedrock.api.resourcepack.content.Content;
 import net.raphimc.viabedrock.api.resourcepack.content.InMemoryContent;
 import net.raphimc.viabedrock.api.resourcepack.definition.BlockDefinitions.BlockDefinition;
 import net.raphimc.viabedrock.api.resourcepack.definition.TextureDefinitions;
-import net.raphimc.viabedrock.api.util.MoLangEngine;
 import net.raphimc.viabedrock.api.util.StringUtil;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.model.BlockProperties;
@@ -27,13 +34,6 @@ import net.raphimc.viabedrock.protocol.rewriter.BlockStateRewriter;
 import net.raphimc.viabedrock.protocol.rewriter.ResourcePackRewriter;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage.CustomBlockModel;
 import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
-import org.cube.converter.converter.enums.RotationType;
-import org.cube.converter.util.element.Direction;
-import team.unnamed.mocha.parser.ast.Expression;
-import team.unnamed.mocha.runtime.Scope;
-import team.unnamed.mocha.runtime.value.Function;
-import team.unnamed.mocha.runtime.value.MutableObjectBinding;
-import team.unnamed.mocha.runtime.value.Value;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -250,7 +250,7 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
         if (permutations.isEmpty()) {
             return result;
         }
-        final Scope scope = Scope.create();
+        final Scope scope = Scope.standard();
         final MutableObjectBinding queries = new MutableObjectBinding();
         final Function<Void> blockState = (context, arguments) -> {
             if (arguments.length() != 1) {
@@ -344,10 +344,10 @@ public final class CustomBlockResourceRewriter extends ItemModelResourceRewriter
             if (model == null) {
                 return null;
             }
-            final var converted = model.toJavaItemModel(textures, RotationType.POST_1_21_11);
-            json = converted.compile();
+            final var converted = model.toJavaItemModel(textures, ItemExportOptions.MODERN);
+            json = converted.toJson();
             json.getAsJsonObject("textures").addProperty("particle", textures.get(Direction.NORTH));
-            scale = converted.getScale();
+            scale = converted.scale();
         }
         output.putModel(variant, json);
         final String carrier = carrier(components);

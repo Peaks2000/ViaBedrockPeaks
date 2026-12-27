@@ -53,6 +53,8 @@ public final class VariantTest {
         try {
             final var mappings = BedrockProtocol.MAPPINGS;
             mappings.load();
+            check(mappings.getBedrockToJavaEntities().get("minecraft:frostbite") == EntityTypes26_4.FROSTBITE, "native Frostbite");
+            check(mappings.getBedrockToJavaEntities().get("minecraft:ice_ball") == EntityTypes26_4.ICE_BALL, "native ice ball");
             final var user = new UserConnectionImpl(null);
             for (final boolean saddled : new boolean[]{true, false}) {
                 final var equipment = new PacketWrapperImpl(ClientboundPackets26_4.SET_EQUIPMENT, null, user);
@@ -141,7 +143,8 @@ public final class VariantTest {
                 final var value = new EntityData(0, EntityDataTypesBedrock.LONG, flags);
                 entity.entityData().put(ActorDataIds.RESERVED_0, value);
                 entity.entityData().put(ActorDataIds.RESERVED_092, value);
-                for (final ActorDataIds id : new ActorDataIds[]{ActorDataIds.RESERVED_0, ActorDataIds.RESERVED_092}) {
+                entity.entityData().put(ActorDataIds.RESERVED_139, value);
+                for (final ActorDataIds id : new ActorDataIds[]{ActorDataIds.RESERVED_0, ActorDataIds.RESERVED_092, ActorDataIds.RESERVED_139}) {
                     final var result = new ArrayList<EntityData>();
                     try {
                         EntityMetadataRewriter.rewrite(user, entity, id, value, result);

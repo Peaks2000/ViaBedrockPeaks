@@ -159,14 +159,14 @@ public class Entity {
             }
             this.entityData.put(dataId, data);
             // SCALE can precede the baby flag in the same packet. Translate it once
-            // after both flag words, and re-evaluate cached scale on age changes.
+            // after all flag words, and re-evaluate cached scale on age changes.
             if (dataId == ActorDataIds.RESERVED_038 && EntityMetadataRewriter.usesJavaBabyFlag(this.javaType)) {
                 scaleChanged = true;
                 continue;
             }
-            // Both wire words update the same Java fields. Decode the final pair once
+            // All three wire words update the same Java fields. Decode the final mask once
             // so a packet cannot briefly combine new low bits with stale high bits.
-            if (dataId == ActorDataIds.RESERVED_0 || dataId == ActorDataIds.RESERVED_092) {
+            if (dataId == ActorDataIds.RESERVED_0 || dataId == ActorDataIds.RESERVED_092 || dataId == ActorDataIds.RESERVED_139) {
                 if (flagsToTranslate == null || dataId == ActorDataIds.RESERVED_0) {
                     flagsToTranslate = dataId;
                 }
@@ -201,7 +201,7 @@ public class Entity {
             final EntityData sharedFlags = EntityMetadataRewriter.sharedFlags(this, flags);
             javaEntityData.removeIf(data -> data.id() == sharedFlags.id());
             javaEntityData.add(sharedFlags);
-            if (flags.contains(ActorFlags.INVISIBLE)) {
+            if (flags.contains(ActorFlags.INVISIBLE) || EntityMetadataRewriter.isZeroScale(this)) {
                 if (this.legacyDisplay != null) {
                     this.legacyDisplay.remove();
                     this.legacyDisplay = null;
@@ -336,10 +336,11 @@ public class Entity {
 
     public boolean hasEntityFlag(final ActorFlags flag) {
         final int bit = flag.getValue();
-        if (bit < 0 || bit >= 2 * Long.SIZE) {
+        if (bit < 0 || bit >= 3 * Long.SIZE) {
             return false;
         }
-        final long word = this.flagWord(bit < Long.SIZE ? ActorDataIds.RESERVED_0 : ActorDataIds.RESERVED_092);
+        final long word = this.flagWord(bit < Long.SIZE ? ActorDataIds.RESERVED_0
+                : bit < 2 * Long.SIZE ? ActorDataIds.RESERVED_092 : ActorDataIds.RESERVED_139);
         return (word & (1L << (bit % Long.SIZE))) != 0;
     }
 
@@ -349,6 +350,7 @@ public class Entity {
         final EnumSet<ActorFlags> flags = EnumSet.noneOf(ActorFlags.class);
         addFlags(flags, this.flagWord(ActorDataIds.RESERVED_0), 0);
         addFlags(flags, this.flagWord(ActorDataIds.RESERVED_092), Long.SIZE);
+        addFlags(flags, this.flagWord(ActorDataIds.RESERVED_139), 2 * Long.SIZE);
         return flags;
     }
 

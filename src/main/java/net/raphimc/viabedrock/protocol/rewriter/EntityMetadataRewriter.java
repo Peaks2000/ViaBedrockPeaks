@@ -77,11 +77,11 @@ public final class EntityMetadataRewriter {
         final EntityTracker entityTracker = user.get(EntityTracker.class);
 
         switch (id) {
-            case RESERVED_0, RESERVED_092 -> { // Entity flags mask
+            case RESERVED_0, RESERVED_092, RESERVED_139 -> { // Entity flags mask
                 final Set<ActorFlags> bedrockFlags = entity.entityFlags();
                 final boolean isSkeleton = entity.javaType().isOrHasParent(EntityTypes26_4.ABSTRACT_SKELETON);
-                final boolean skeletonUsingItem = isSkeleton && (bedrockFlags.contains(ActorFlags.USINGITEM)
-                    || bedrockFlags.contains(ActorFlags.CHARGING));
+                final boolean usingItem = bedrockFlags.contains(ActorFlags.USINGITEM)
+                    || (isSkeleton && bedrockFlags.contains(ActorFlags.CHARGING));
                 addSharedFlags(entity, bedrockFlags, javaEntityData);
 
                 javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.SILENT), VersionedTypes.V26_4.entityDataTypes().booleanType, bedrockFlags.contains(ActorFlags.SILENT)));
@@ -109,14 +109,21 @@ public final class EntityMetadataRewriter {
                         mobBitMask |= 0x01;
                     }
 
-                    if (isSkeleton && (skeletonUsingItem || bedrockFlags.contains(ActorFlags.FACING_TARGET_TO_RANGE_ATTACK))) {
+                    if (isSkeleton && (usingItem || bedrockFlags.contains(ActorFlags.FACING_TARGET_TO_RANGE_ATTACK))) {
                         mobBitMask |= 0x04;
                     }
                     javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.MOB_FLAGS), VersionedTypes.V26_4.entityDataTypes().byteType, mobBitMask));
-                    if (isSkeleton) {
-                        javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.LIVING_ENTITY_FLAGS),
-                            VersionedTypes.V26_4.entityDataTypes().byteType, (byte) (skeletonUsingItem ? 1 : 0)));
+                }
+                if (entity.javaType().isOrHasParent(EntityTypes26_4.LIVING_ENTITY) && !(entity instanceof ClientPlayerEntity)) {
+                    byte useFlags = 0;
+                    if (usingItem) {
+                        useFlags = 0x01;
+                        if (bedrockFlags.contains(ActorFlags.USING_OFFHAND_ITEM)) {
+                            useFlags |= 0x02;
+                        }
                     }
+                    javaEntityData.add(new EntityData(entity.getJavaEntityDataIndex(EntityDataFields.LIVING_ENTITY_FLAGS),
+                        VersionedTypes.V26_4.entityDataTypes().byteType, useFlags));
                 }
 
                 if (entity.javaType().is(EntityTypes26_4.GHAST)) {
@@ -747,10 +754,8 @@ public final class EntityMetadataRewriter {
             case RESERVED_038 -> { // SCALE
                 final float scale = readNumber(entityData).floatValue();
 
-                if (entity.javaType().is(EntityTypes26_4.ARMOR_STAND)) {
-                    // Java clamps scale above zero. Hide the model while retaining its nameplate.
-                    addSharedFlags(entity, entity.entityFlags(), javaEntityData);
-                }
+                // Java clamps scale above zero. Refresh visibility even when the flags did not change.
+                addSharedFlags(entity, entity.entityFlags(), javaEntityData);
                 if (entity.javaType().isOrHasParent(EntityTypes26_4.LIVING_ENTITY) && scale != 0F) {
                     final LivingEntity livingEntity = (LivingEntity) entity;
 
@@ -795,7 +800,10 @@ public final class EntityMetadataRewriter {
     }
 
     private static void addSharedFlags(final Entity entity, final Set<ActorFlags> bedrockFlags, final List<EntityData> javaEntityData) {
-        javaEntityData.add(sharedFlags(entity, bedrockFlags));
+        // SCALE and the flag words can arrive together.
+        final EntityData flags = sharedFlags(entity, bedrockFlags);
+        javaEntityData.removeIf(data -> data.id() == flags.id());
+        javaEntityData.add(flags);
     }
 
     public static EntityData sharedFlags(final Entity entity, final Set<ActorFlags> bedrockFlags) {
@@ -817,7 +825,7 @@ public final class EntityMetadataRewriter {
         if (stroke || bedrockFlags.contains(ActorFlags.SWIMMING)) {
             javaBitMask |= (1 << 4);
         }
-        if (bedrockFlags.contains(ActorFlags.INVISIBLE) || entity.hasLegacyModel() || isZeroScaleArmorStand(entity)) {
+        if (bedrockFlags.contains(ActorFlags.INVISIBLE) || entity.hasLegacyModel() || isZeroScale(entity)) {
             javaBitMask |= (1 << 5);
         }
         if (bedrockFlags.contains(ActorFlags.GLIDING)) {
@@ -827,9 +835,9 @@ public final class EntityMetadataRewriter {
             VersionedTypes.V26_4.entityDataTypes().byteType, javaBitMask);
     }
 
-    private static boolean isZeroScaleArmorStand(final Entity entity) {
+    public static boolean isZeroScale(final Entity entity) {
         final EntityData scale = entity.entityData().get(ActorDataIds.RESERVED_038);
-        return entity.javaType().is(EntityTypes26_4.ARMOR_STAND) && scale != null && readNumber(scale).floatValue() == 0F;
+        return scale != null && readNumber(scale).floatValue() == 0F;
     }
 
     private static void addCatVariant(final Entity entity, final int bedrockVariant, final List<EntityData> javaEntityData) {
