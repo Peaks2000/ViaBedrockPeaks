@@ -36,6 +36,7 @@ import net.raphimc.viabedrock.api.model.scoreboard.ScoreboardObjective;
 import net.raphimc.viabedrock.api.util.*;
 import net.raphimc.viabedrock.protocol.BedrockProtocol;
 import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
+import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.IdentityDefinition_Type;
 import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.*;
 import net.raphimc.viabedrock.protocol.data.enums.java.ObjectiveAction;
@@ -60,6 +61,22 @@ import com.viaversion.viaversion.exception.InformativeException;
 public final class HudPackets {
 
     private static final int MAX_PLAYER_LIST_ENTRIES = 4_096;
+
+    /**
+     * Some Bedrock servers only treat the player as a boss bar viewer (and push further percent
+     * updates) once the client acknowledges the registration. Mirrors upstream ViaBedrock #537.
+     */
+    private static void acknowledgeBossEvent(final PacketWrapper wrapper, final long bossEntityUniqueId, final BossEventUpdateType response, final String name, final String filteredName) {
+        final PacketWrapper reply = wrapper.create(ServerboundBedrockPackets.BOSS_EVENT);
+        reply.write(BedrockTypes.VAR_LONG, bossEntityUniqueId);
+        reply.write(Types.BYTE, (byte) response.getValue());
+        reply.write(BedrockTypes.STRING, name);
+        reply.write(BedrockTypes.STRING, filteredName);
+        reply.write(BedrockTypes.FLOAT_LE, 0F); // health percent
+        reply.write(Types.BYTE, (byte) BossBarColor.BLUE.getValue());
+        reply.write(Types.BYTE, (byte) BossBarOverlay.PROGRESS.getValue());
+        reply.sendToServer(BedrockProtocol.class);
+    }
 
     public static void register(final BedrockProtocol protocol) {
         protocol.registerClientbound(ClientboundBedrockPackets.LOCATOR_BAR, null, wrapper -> {
@@ -451,7 +468,7 @@ public final class HudPackets {
             }
 
             final String bossName = wrapper.read(BedrockTypes.STRING);
-            wrapper.read(BedrockTypes.STRING); // filtered boss name
+            final String filteredBossName = wrapper.read(BedrockTypes.STRING); // filtered boss name
             final float healthPercent = wrapper.read(BedrockTypes.FLOAT_LE);
             final int color = wrapper.read(Types.BYTE);
             final int overlay = wrapper.read(Types.BYTE);
@@ -466,6 +483,7 @@ public final class HudPackets {
                 case Add -> {
                     if (!entity.hasBossBar()) {
                         entity.setHasBossBar(true);
+                        acknowledgeBossEvent(wrapper, bossEntityUniqueId, BossEventUpdateType.PlayerAdded, bossName, filteredBossName);
                         wrapper.write(Types.VAR_INT, BossEventOperationType.ADD.ordinal()); // operation
                         wrapper.write(Types.TAG, TextUtil.stringToNbt(wrapper.user().get(ResourcePackStorage.class).getTexts().translate(bossName))); // name
                         wrapper.write(Types.FLOAT, healthPercent); // progress
@@ -477,18 +495,19 @@ public final class HudPackets {
                     }
                 }
                 case Remove -> {
+                    if (!entity.hasBossBar()) {
+                        wrapper.cancel();
+                        return;
+                    }
                     entity.setHasBossBar(false);
+                    acknowledgeBossEvent(wrapper, bossEntityUniqueId, BossEventUpdateType.PlayerRemoved, "", "");
                     wrapper.write(Types.VAR_INT, BossEventOperationType.REMOVE.ordinal()); // operation
                 }
                 case Update_Percent -> {
-                    if (healthPercent <= 0.0f) {
-                        // Boss died - send REMOVE to hide the boss bar
-                        entity.setHasBossBar(false);
-                        wrapper.write(Types.VAR_INT, BossEventOperationType.REMOVE.ordinal()); // operation
-                    } else {
-                        wrapper.write(Types.VAR_INT, BossEventOperationType.UPDATE_PROGRESS.ordinal()); // operation
-                        wrapper.write(Types.FLOAT, healthPercent); // progress
-                    }
+                    // Always send UPDATE_PROGRESS; the Java client hides the bar at 0% progress.
+                    // Only the Remove update type should send REMOVE.
+                    wrapper.write(Types.VAR_INT, BossEventOperationType.UPDATE_PROGRESS.ordinal()); // operation
+                    wrapper.write(Types.FLOAT, healthPercent); // progress
                 }
                 case Update_Name -> {
                     wrapper.write(Types.VAR_INT, BossEventOperationType.UPDATE_NAME.ordinal()); // operation
