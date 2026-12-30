@@ -48,9 +48,9 @@ public class MobSpawnerBlockEntityRewriter implements BlockEntityRewriter.Rewrit
         this.copy(bedrockTag, javaTag, "SpawnRange", ShortTag.class);
 
         final String bedrockEntityIdentifier;
-        if (bedrockTag.contains("EntityId")) {
+        if (bedrockTag.get("EntityId") instanceof IntTag id) {
             // Legacy actor types carry category flags above the low byte.
-            final int type = bedrockTag.get("EntityId") instanceof IntTag id ? id.asInt() & 0xFF : 0;
+            final int type = id.asInt() & 0xFF;
             bedrockEntityIdentifier = type == 1 ? "minecraft:unknown"
                     : BedrockProtocol.MAPPINGS.getBedrockEntities().inverse().getOrDefault(type, "minecraft:unknown");
         } else {
